@@ -1,0 +1,76 @@
+rules_version = '2';
+
+// Aturan keamanan Firestore untuk Presentia.
+// Deploy: firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isManagerOf(projectId) {
+      return signedIn() && me().role in ['mandor', 'admin'] && me().projectId == projectId;
+    }
+
+    // Peta ID Pekerja / nomor HP -> email login. Hanya bisa dibaca per dokumen, tidak bisa didaftar.
+    match /loginIndex/{key} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isManagerOf(resource.data.projectId));
+      allow list, create, delete: if false;
+      // Pekerja hanya boleh: mengikat perangkat SEKALI dan menandai wajah sudah terdaftar.
+      // Mengganti / melepas perangkat hanya bisa dilakukan admin lewat Firebase Console.
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['deviceId', 'deviceBoundAt', 'faceRegistered', 'faceRegisteredAt'])
+        && (resource.data.get('deviceId', null) == null
+            || resource.data.get('deviceId', '') == ''
+            || request.resource.data.deviceId == resource.data.deviceId)
+        && (resource.data.get('faceRegistered', false) == false
+            || request.resource.data.faceRegistered == true);
+    }
+
+    match /projects/{projectId} {
+      allow get: if signedIn() && me().projectId == projectId;
+      allow list, create, delete: if false;
+      allow update: if isManagerOf(projectId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['lat', 'lng', 'radius', 'updatedAt', 'updatedBy'])
+        && request.resource.data.radius is int
+        && request.resource.data.radius >= 20 && request.resource.data.radius <= 1000;
+    }
+
+    match /attendance/{dayId} {
+      allow get: if signedIn() && (dayId.matches(request.auth.uid + '_[0-9]{8}')
+        || (resource != null && isManagerOf(resource.data.projectId)));
+      allow list: if signedIn() && (resource.data.uid == request.auth.uid || isManagerOf(resource.data.projectId));
+      allow create, update: if signedIn() && (
+        (dayId.matches(request.auth.uid + '_[0-9]{8}')
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.projectId == me().projectId
+          && request.resource.data.deviceId == me().deviceId)
+        || isManagerOf(request.resource.data.projectId)
+      );
+      allow delete: if false;
+    }
+
+    match /requests/{requestId} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isManagerOf(resource.data.projectId));
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.projectId == me().projectId
+        && request.resource.data.status == 'menunggu'
+        && request.resource.data.type in ['izin', 'sakit', 'darurat'];
+      // Hanya mandor/admin proyek yang memutuskan, dan tidak untuk pengajuannya sendiri.
+      allow update: if isManagerOf(resource.data.projectId)
+        && resource.data.uid != request.auth.uid
+        && resource.data.status == 'menunggu'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'reviewedBy', 'reviewedByName', 'reviewedAt'])
+        && request.resource.data.status in ['disetujui', 'ditolak'];
+      allow delete: if false;
+    }
+  }
+}

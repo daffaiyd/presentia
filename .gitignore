@@ -1,0 +1,22 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+
+# Android / iOS generated
+android/.gradle/
+android/local.properties
+android/app/google-services.json
+ios/Pods/
+ios/Runner/GoogleService-Info.plist
+
+# Admin secrets
+tools/seed/service-account.json
+tools/seed/node_modules/

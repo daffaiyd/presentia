@@ -1,0 +1,48 @@
+{
+  "projects": [
+    {
+      "id": "cempaka",
+      "name": "Proyek Cempaka",
+      "address": "Cempaka Putih, Jakarta Pusat",
+      "lat": -6.1817,
+      "lng": 106.8706,
+      "radius": 100
+    },
+    {
+      "id": "prambanan",
+      "name": "Proyek Prambanan",
+      "address": "Prambanan, Klaten, Jawa Tengah",
+      "lat": -7.731389,
+      "lng": 110.576222,
+      "radius": 100
+    }
+  ],
+  "users": [
+    {
+      "workerId": "PKJ-0248",
+      "name": "Andi Pratama",
+      "phone": "0812 3456 0248",
+      "password": "GantiPassword123",
+      "role": "pekerja",
+      "position": "Pekerja struktur",
+      "company": "PT Cipta Karya",
+      "projectId": "prambanan",
+      "mandorName": "Budi Santoso",
+      "scheduleStart": "07:30",
+      "scheduleEnd": "17:00"
+    },
+    {
+      "workerId": "MDR-0012",
+      "name": "Budi Santoso",
+      "phone": "0813 2222 0012",
+      "password": "GantiPassword123",
+      "role": "mandor",
+      "position": "Mandor struktur",
+      "company": "PT Cipta Karya",
+      "projectId": "cempaka",
+      "mandorName": "Admin Proyek",
+      "scheduleStart": "07:30",
+      "scheduleEnd": "17:00"
+    }
+  ]
+}

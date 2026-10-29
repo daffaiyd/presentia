@@ -1,0 +1,14 @@
+{
+  "name": "presentia-admin-tools",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Alat admin untuk membuat akun pekerja Presentia di Firebase",
+  "main": "seed.js",
+  "scripts": {
+    "seed": "node seed.js",
+    "admin": "node admin.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.6.0"
+  }
+}
