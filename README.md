@@ -63,6 +63,28 @@ npm run admin          # opens http://127.0.0.1:8787 (Ctrl+C to stop)
 ```
 Deleting an account removes its login and profile but keeps its attendance and request history. Use **Nonaktifkan** to block an account temporarily. New projects are still added through `seed-data.json` + `node seed.js`.
 
+**Admin panel in Docker** (`tools/seed/Dockerfile`, `tools/seed/docker-compose.yml`), e.g. on a home server reached over Tailscale:
+
+1. Clone the repo on the server. Put a service-account key in `tools/seed/service-account.json` (Firebase Console → Service accounts → *Generate new private key*). On Linux, make it readable by uid 1000, the container's `node` user:
+   ```bash
+   sudo chown 1000 service-account.json && chmod 600 service-account.json
+   ```
+2. Copy `tools/seed/.env.example` to `tools/seed/.env` and set `ADMIN_PASSWORD` (at least 10 characters; `openssl rand -base64 18` makes a good one).
+3. Start it:
+   ```bash
+   cd tools/seed
+   docker compose up -d --build
+   ```
+4. Open `http://<server's Tailscale IP>:8787` and sign in with that password. Logins and every change are in `docker compose logs admin`.
+
+How the credentials and access are handled:
+- **Service-account key:** it is **never in the image**. `.dockerignore` only lets the panel's own files into the build, and the key is mounted read-only at runtime as a Compose secret. If the key leaks, delete it in the console under *Service accounts → Manage service account permissions → Keys* and generate a new one.
+- **Admin password:** it lives only in `tools/seed/.env` on the server, which is gitignored.
+  - A session lasts 12 hours.
+  - After 5 wrong passwords, logins are blocked for 15 minutes.
+  - The panel refuses to start on a network address without a password.
+- **Port 8787:** it is open on every interface of the server, so devices on the same LAN can reach the login page too. Use the Tailscale IP when you're away from home: plain HTTP over the LAN isn't encrypted, but traffic through Tailscale is.
+
 The same operations from the command line:
 ```powershell
 node seed.js reset-device PKJ-0248     # release device binding (lost / broken phone)

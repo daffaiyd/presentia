@@ -20,3 +20,4 @@ ios/Runner/GoogleService-Info.plist
 # Admin secrets
 tools/seed/service-account.json
 tools/seed/node_modules/
+tools/seed/.env

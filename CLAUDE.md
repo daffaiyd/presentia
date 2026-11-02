@@ -18,7 +18,7 @@ The UI follows the owner's design mockup (light background, teal `#0E6B63` prima
 ## Owner's hard requirements — do not break these
 1. **Face registration ("Kenali wajah Anda") is fully automatic.** It runs only on an account's first login and records with NO button. Liveness steps: look straight, blink, turn head, with one sample captured after each. Never add a "record", "capture" or "start" button. Previous agents kept doing this.
 2. **Face vectors are stored only on the device** (flutter_secure_storage, `lib/services/face_store.dart`). Never upload them.
-3. **The account is bound to the first device it logs in on.** The app must have no unbind or rebind feature. Admin-only resets live in `tools/seed/seed.js` (`reset-device`, `reset-face`, `set-password`) and in the local web admin panel `tools/seed/admin.js` + `admin.html` (`npm run admin`). Both run on the admin's PC, not in the app.
+3. **The account is bound to the first device it logs in on.** The app must have no unbind or rebind feature. Admin-only resets live in `tools/seed/seed.js` (`reset-device`, `reset-face`, `set-password`) and in the web admin panel `tools/seed/admin.js` + `admin.html` (`npm run admin`, or Docker over Tailscale). Both run on admin machines, not in the app.
 4. **No placeholder, hint or prefilled text in ANY text box**, especially "Alasan" in Pengajuan Izin. No `hintText`, `labelText` or initial values. Labels go above the fields as separate Text widgets.
 5. **The camera viewfinder shows only the live camera preview.** Never add a worker photo, illustration or 2D vector of a person inside it.
 6. **"Mode Mandor & Admin" is visible only to role `mandor` or `admin`.** Pekerja accounts (e.g. Andi Pratama, Pekerja Struktur) must not see it.
@@ -43,7 +43,18 @@ The UI follows the owner's design mockup (light background, teal `#0E6B63` prima
 - Admin tools (`tools/seed/`, Node + firebase-admin with `service-account.json`):
   - `common.js` holds `normalizeIdentifier` / `emailFor`, which must stay in sync with `lib/data/firebase_repository.dart`.
   - `seed.js` is the CLI.
-  - `admin.js` is the web admin panel. It binds to `127.0.0.1:8787` only, rejects non-localhost `Host` headers, and requires a per-start random token (embedded in the served page) on every `/api` call.
+  - `admin.js` is the web admin panel. It requires a per-start random token (embedded in the served page) on every `/api` call, and has two modes:
+    - **Local** (default): binds to `127.0.0.1:8787` and rejects non-localhost `Host` headers.
+    - **Password** (`ADMIN_PASSWORD` set): used for the Docker setup.
+      - Sign-in is at `/login` (`login.html`), and creates an in-memory 12 h session cookie (`pa_session`, HttpOnly, SameSite=Strict).
+      - After 5 failed logins, that IP is locked out for 15 minutes.
+      - Logins and every change are logged to stdout with the client IP.
+      - It refuses to start on a non-loopback `HOST` without a password of at least 10 characters.
+  - Docker: `tools/seed/Dockerfile`, built from the repo root, with `tools/seed/docker-compose.yml`.
+    - The owner runs it on an old HP t520 thin client (Ubuntu Server, also running Tailscale as a subnet router and Pi-hole). Only the owner uses the panel, reaching it at the mini PC's Tailscale IP, port 8787.
+    - The owner wants essential security only (class project).
+    - The service-account key is never in the image: the root `.dockerignore` is an allowlist, and the key is mounted as a Compose secret at `/run/secrets/service-account.json` via `SERVICE_ACCOUNT_FILE`.
+    - An earlier Tailscale-identity-header design was dropped: with a subnet router there is no `tailscale serve`, and the header could be spoofed from the LAN.
   - The panel's UI text is Indonesian and has no placeholders, like the app.
   - Deleting an account keeps `attendance` and `requests`.
   - Deactivating sets `status: 'nonaktif'` and disables the Firebase Auth user.

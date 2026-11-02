@@ -121,6 +121,7 @@
     </div>
     <div class="grow"></div>
     <button class="btn primary" id="btnAdd">+ Tambah akun</button>
+    <form method="post" action="/logout" id="logoutForm" hidden><button class="btn" type="submit">Keluar</button></form>
   </div>
 </header>
 
@@ -210,6 +211,7 @@
 
 <script>
 const TOKEN = '__ADMIN_TOKEN__';
+const AUTH = '__AUTH__' === '1'; // mode password: tampilkan tombol Keluar
 const ROLE_LABEL = { pekerja: 'Pekerja', mandor: 'Mandor', admin: 'Admin' };
 const $ = (id) => document.getElementById(id);
 let state = { users: [], projects: [] };
@@ -221,6 +223,10 @@ async function api(method, url, body) {
     headers: { 'Content-Type': 'application/json', 'X-Admin-Token': TOKEN },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (res.status === 401) {
+    location.href = '/login';
+    throw new Error('Sesi berakhir. Silakan masuk lagi.');
+  }
   const data = await res.json().catch(() => ({ error: 'Respon server tidak valid.' }));
   if (!res.ok) throw new Error(data.error || 'Terjadi kesalahan.');
   return data;
@@ -458,6 +464,7 @@ $('pwForm').addEventListener('submit', async (e) => {
 
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 
+$('logoutForm').hidden = !AUTH;
 load();
 </script>
 </body>

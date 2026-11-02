@@ -1,0 +1,25 @@
+# Panel admin Presentia di Docker (mis. di mini PC yang juga menjalankan Tailscale).
+#
+#   1. Simpan kunci service account di folder ini sebagai service-account.json
+#   2. Salin .env.example menjadi .env dan isi ADMIN_PASSWORD
+#   3. docker compose up -d --build
+#   4. Buka http://<IP Tailscale mini PC>:8787 lalu masuk dengan password tersebut
+services:
+  admin:
+    build:
+      context: ../..
+      dockerfile: tools/seed/Dockerfile
+    image: presentia-admin
+    restart: unless-stopped
+    read_only: true
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Isi ADMIN_PASSWORD di file .env}
+    ports:
+      - "8787:8787"
+    secrets:
+      - source: service_account
+        target: service-account.json
+
+secrets:
+  service_account:
+    file: ./service-account.json

@@ -3,9 +3,14 @@
  *
  *   node admin.js        -> buka http://127.0.0.1:8787 di browser
  *
- * Hanya mendengarkan di 127.0.0.1. Setiap permintaan API wajib membawa token acak
- * yang dibuat saat server dinyalakan, dan header Host wajib localhost, sehingga
- * situs lain yang terbuka di browser tidak bisa memanggil API ini.
+ * Dua mode:
+ * - Lokal (default): hanya mendengarkan di 127.0.0.1 dan header Host wajib localhost, tanpa login.
+ * - Password (ADMIN_PASSWORD diisi): untuk Docker di jaringan (mis. mini PC lewat Tailscale).
+ *   Wajib login dengan password itu; sesi berlaku 12 jam, dan setelah 5 kali salah percobaan
+ *   diblokir 15 menit. Server menolak berjalan di alamat non-loopback tanpa ADMIN_PASSWORD.
+ *
+ * Di kedua mode, setiap permintaan API wajib membawa token acak yang dibuat saat server
+ * dinyalakan, sehingga situs lain yang terbuka di browser tidak bisa memanggil API ini.
  */
 const crypto = require('crypto');
 const fs = require('fs');
@@ -15,9 +20,26 @@ const { exec } = require('child_process');
 const { admin, db, auth, normalizeIdentifier, emailFor } = require('./common');
 
 const PORT = Number(process.env.PORT) || 8787;
-const HOST = '127.0.0.1';
+const HOST = process.env.HOST || '127.0.0.1';
 const TOKEN = crypto.randomBytes(24).toString('hex');
 const ALLOWED_HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const LOOPBACK = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
+
+if (!LOOPBACK && !ADMIN_PASSWORD) {
+  console.error(`Menolak berjalan: HOST=${HOST} bisa dijangkau dari jaringan, tetapi ADMIN_PASSWORD kosong.`);
+  process.exit(1);
+}
+if (ADMIN_PASSWORD && ADMIN_PASSWORD.length < 10) {
+  console.error('ADMIN_PASSWORD minimal 10 karakter.');
+  process.exit(1);
+}
+
+const SESSION_HOURS = 12;
+const MAX_FAILS = 5;
+const LOCK_MS = 15 * 60 * 1000;
+const sessions = new Map(); // id sesi -> waktu kedaluwarsa
+const failures = new Map(); // ip -> { count, until }
 
 const ROLES = ['pekerja', 'mandor', 'admin'];
 const RESERVED_IDS = ['DEMO', 'DEMO-MANDOR']; // akun demo di lib/data/demo_repository.dart
@@ -225,7 +247,7 @@ async function deleteUser(uid) {
 
 // ---------------------------------------------------------------- HTTP
 
-function readJson(req) {
+function readRaw(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (c) => {
@@ -235,16 +257,19 @@ function readJson(req) {
         req.destroy();
       }
     });
-    req.on('end', () => {
-      if (!raw) return resolve({});
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(bad('JSON tidak valid.'));
-      }
-    });
+    req.on('end', () => resolve(raw));
     req.on('error', reject);
   });
+}
+
+async function readJson(req) {
+  const raw = await readRaw(req);
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw bad('JSON tidak valid.');
+  }
 }
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
@@ -258,8 +283,67 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
 }
 
-const page = fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8').replace('__ADMIN_TOKEN__', TOKEN);
-const fontsDir = path.join(__dirname, '..', '..', 'assets', 'fonts');
+const page = fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8')
+  .replace('__ADMIN_TOKEN__', TOKEN)
+  .replace('__AUTH__', ADMIN_PASSWORD ? '1' : '');
+const loginPage = fs.readFileSync(path.join(__dirname, 'login.html'), 'utf8');
+const fontsDir = process.env.FONTS_DIR || path.join(__dirname, '..', '..', 'assets', 'fonts');
+
+// ---------------------------------------------------------------- login
+
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
+const clientIp = (req) => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+
+function sessionOf(req) {
+  const m = /(?:^|;\s*)pa_session=([0-9a-f]{64})/.exec(req.headers.cookie || '');
+  if (!m) return null;
+  const exp = sessions.get(m[1]);
+  if (!exp || exp < Date.now()) {
+    sessions.delete(m[1]);
+    return null;
+  }
+  return m[1];
+}
+
+// Mengembalikan siapa yang memanggil (untuk log); melempar 401/403 bila tidak diizinkan.
+function identify(req) {
+  if (!ADMIN_PASSWORD) {
+    if (!ALLOWED_HOSTS.includes(req.headers.host)) throw new HttpError(403, 'Host tidak diizinkan.');
+    return 'lokal';
+  }
+  if (!sessionOf(req)) throw new HttpError(401, 'Sesi berakhir. Silakan masuk lagi.');
+  return clientIp(req);
+}
+
+function redirect(res, location, cookie) {
+  const headers = { Location: location, 'Cache-Control': 'no-store' };
+  if (cookie) headers['Set-Cookie'] = cookie;
+  res.writeHead(303, headers);
+  res.end();
+}
+
+const showLogin = (res, status, error) =>
+  send(res, status, loginPage.replace('__ERROR__', error ? `<div class="error">${error}</div>` : ''), 'text/html; charset=utf-8');
+
+async function handleLogin(req, res) {
+  const ip = clientIp(req);
+  const f = failures.get(ip);
+  if (f && f.until > Date.now()) {
+    return showLogin(res, 429, `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil((f.until - Date.now()) / 60000)} menit.`);
+  }
+  const password = new URLSearchParams(await readRaw(req)).get('password') || '';
+  if (crypto.timingSafeEqual(sha(password), sha(ADMIN_PASSWORD))) {
+    failures.delete(ip);
+    const id = crypto.randomBytes(32).toString('hex');
+    sessions.set(id, Date.now() + SESSION_HOURS * 3600 * 1000);
+    console.log(`${new Date().toISOString()}  ${ip}  login berhasil`);
+    return redirect(res, '/', `pa_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_HOURS * 3600}`);
+  }
+  const count = (f ? f.count : 0) + 1;
+  failures.set(ip, count >= MAX_FAILS ? { count: 0, until: Date.now() + LOCK_MS } : { count, until: 0 });
+  console.log(`${new Date().toISOString()}  ${ip}  login gagal (${count}/${MAX_FAILS})`);
+  return showLogin(res, 401, count >= MAX_FAILS ? 'Password salah. Percobaan diblokir 15 menit.' : 'Password salah.');
+}
 const FONTS = ['Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'Inter-Bold.ttf'];
 
 const routes = [
@@ -275,15 +359,32 @@ const routes = [
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (!ALLOWED_HOSTS.includes(req.headers.host)) throw new HttpError(403, 'Host tidak diizinkan.');
-    const url = new URL(req.url, `http://${req.headers.host}`);
+    const url = new URL(req.url, 'http://admin.local');
 
-    if (req.method === 'GET' && url.pathname === '/') return send(res, 200, page, 'text/html; charset=utf-8');
     const font = url.pathname.match(/^\/fonts\/([\w-]+\.ttf)$/);
     if (req.method === 'GET' && font && FONTS.includes(font[1])) {
       res.writeHead(200, { 'Content-Type': 'font/ttf', 'Cache-Control': 'max-age=86400' });
       return fs.createReadStream(path.join(fontsDir, font[1])).pipe(res);
     }
+    if (ADMIN_PASSWORD) {
+      if (url.pathname === '/login' && req.method === 'GET') return sessionOf(req) ? redirect(res, '/') : showLogin(res, 200, '');
+      if (url.pathname === '/login' && req.method === 'POST') return handleLogin(req, res);
+      if (url.pathname === '/logout' && req.method === 'POST') {
+        const id = sessionOf(req);
+        if (id) sessions.delete(id);
+        return redirect(res, '/login', 'pa_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+      }
+    }
+
+    let who;
+    try {
+      who = identify(req);
+    } catch (e) {
+      if (e.status === 401 && req.method === 'GET' && url.pathname === '/') return redirect(res, '/login');
+      throw e;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/') return send(res, 200, page, 'text/html; charset=utf-8');
 
     if (!url.pathname.startsWith('/api/')) throw new HttpError(404, 'Tidak ditemukan.');
     const token = String(req.headers['x-admin-token'] || '');
@@ -294,7 +395,13 @@ const server = http.createServer(async (req, res) => {
       const m = url.pathname.match(re);
       if (m && req.method === method) {
         const body = method === 'GET' || method === 'DELETE' ? {} : await readJson(req);
-        return send(res, 200, await fn(m, body));
+        const result = await fn(m, body);
+        if (method !== 'GET') {
+          const target = m[1] || result.uid || '';
+          const extra = body.workerId ? ` ${String(body.workerId).toUpperCase()}` : body.status ? ` ${body.status}` : '';
+          console.log(`${new Date().toISOString()}  ${who}  ${method} ${url.pathname.replace(target, target ? `{${target}}` : '')}${extra}`);
+        }
+        return send(res, 200, result);
       }
     }
     throw new HttpError(404, 'Tidak ditemukan.');
@@ -308,5 +415,6 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   const url = `http://${HOST}:${PORT}`;
   console.log(`Panel admin Presentia berjalan di ${url}  (Ctrl+C untuk berhenti)`);
-  if (process.platform === 'win32' && !process.env.NO_OPEN) exec(`start "" "${url}"`);
+  console.log(ADMIN_PASSWORD ? 'Mode password (login wajib).' : 'Mode lokal (tanpa login).');
+  if (process.platform === 'win32' && !process.env.NO_OPEN && LOOPBACK) exec(`start "" "${url}"`);
 });

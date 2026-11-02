@@ -6,9 +6,10 @@ const admin = require('firebase-admin');
 const fs = require('fs');
 const path = require('path');
 
-const keyPath = path.join(__dirname, 'service-account.json');
+// Di Docker, kunci dipasang saat container berjalan (lihat docker-compose.yml), tidak pernah ikut di image.
+const keyPath = process.env.SERVICE_ACCOUNT_FILE || path.join(__dirname, 'service-account.json');
 if (!fs.existsSync(keyPath)) {
-  console.error('service-account.json tidak ditemukan di folder tools/seed.');
+  console.error(`File service account tidak ditemukan: ${keyPath}`);
   process.exit(1);
 }
 admin.initializeApp({ credential: admin.credential.cert(require(keyPath)) });

@@ -1,0 +1,10 @@
+# Daftar izin: hanya file yang dibutuhkan image panel admin (tools/seed/Dockerfile).
+# Semua yang lain, termasuk service-account.json, tidak pernah masuk ke build context.
+*
+!tools/seed/package.json
+!tools/seed/package-lock.json
+!tools/seed/common.js
+!tools/seed/admin.js
+!tools/seed/admin.html
+!tools/seed/login.html
+!assets/fonts/*.ttf
