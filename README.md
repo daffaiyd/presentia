@@ -77,6 +77,17 @@ once:
    firebase deploy --only hosting:landing --project presentia-app-zpkqm
    ```
    In the Firebase console, open that site under Hosting and add `presentia.my.id` as a custom domain.
+5. **Publish the Android app** behind the landing page's "Unduh aplikasi" button. The APK is not kept in
+   git, so rebuild and copy it before each landing deploy:
+   ```bash
+   flutter build apk --release --split-per-abi
+   ```
+   ```powershell
+   Copy-Item build\app\outputs\flutter-apk\app-arm64-v8a-release.apk landing\unduh\presentia.apk
+   ```
+   Then deploy the landing site (step 4). If the file size changes a lot, update the size shown next to the
+   button in `landing/index.html`. Release builds are still signed with the debug key
+   (`android/app/build.gradle.kts`), so build them on this PC.
 
 ## 3. Web panel (company admins)
 

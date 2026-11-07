@@ -346,7 +346,7 @@ Maps use CARTO Voyager raster tiles with the OpenStreetMap and CARTO attribution
 ### Landing page (`landing/`)
 The public page is the third density: same palette, Inter and component shapes, at persuasion scale. The type ramp above covers the app and panel; the landing page adds a display tier.
 - **Display tier:** h1 34–76px, section h2 30–46px, the privacy statement 34–72px, all 700 with −.03 to −.035em tracking. Body is 17px at 1.55.
-- **Hero:** a classic left-right layout. The pitch, two equal doors ("Buka panel admin", "Unduh aplikasi"), a "Cara mulai pakai Presentia" disclosure with three steps each for admins and employees, sit left; a 330px HTML phone showing the app's real Beranda cards sits right. The phone steps through Masuk, Pindah and Pulang by itself while it is on screen.
+- **Hero:** a classic left-right layout. The pitch, two equal doors ("Buka panel admin", "Unduh aplikasi"), a "Cara mulai pakai Presentia" disclosure with three steps each for admins and employees sit left; a 330px HTML phone showing the app's real Beranda cards sits right. The phone steps through Masuk, Pindah and Pulang by itself while it is on screen.
 - **Feature rows:** copy beside one visual, alternating sides: a flat 2D site illustration (inline SVG, nothing inside the phone's scan frame but the brand mark), a ledger card, Kru Saya. Panel screenshots run off the right edge.
 - **Teal field:** the privacy section is the only drenched Site Teal region. The brand's scanner corners frame the statement, with the mark's heavy stroke and round caps.
 - **Sample data:** anything synthetic carries "Contoh data". Sample people use one-word names with no employee codes, the sample company is PT Presentia, and the page makes no customer, number or pricing claims.
