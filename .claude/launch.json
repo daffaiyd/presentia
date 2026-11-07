@@ -6,6 +6,12 @@
       "runtimeExecutable": "cmd",
       "runtimeArgs": ["/c", "firebase emulators:start --only auth,firestore,hosting --project demo-presentia"],
       "port": 5000
+    },
+    {
+      "name": "landing",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "npx --yes http-server landing -p 5050 -c-1 --silent"],
+      "port": 5050
     }
   ]
 }

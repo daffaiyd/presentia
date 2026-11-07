@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presentia · Presensi karyawan proyek, terverifikasi wajah dan lokasi</title>
+<meta name="description" content="Presentia mencatat presensi kontraktor dengan pemindaian wajah dan radius lokasi, termasuk saat karyawan pindah proyek atau tanpa sinyal.">
+<meta property="og:title" content="Presentia">
+<meta property="og:description" content="Presensi karyawan proyek, terverifikasi wajah dan lokasi.">
+<meta property="og:image" content="https://presentia.my.id/img/icon-512.png">
+<meta name="theme-color" content="#0E6B63">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230E6B63'/%3E%3Cpath d='M8 13V8h5M19 8h5v5M8 19v5h5M19 24h5v-5' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='white'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/Inter-Bold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#fitur">Lewati ke isi</a>
+
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="brand" href="#top" aria-label="Presentia, ke atas halaman">
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0E6B63"/><path d="M8 13V8h5M19 8h5v5M8 19v5h5M19 24h5v-5" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="16" cy="16" r="2.6" fill="#fff"/></svg>
+      <b>presentia</b>
+    </a>
+    <nav aria-label="Utama">
+      <a href="#fitur">Fitur</a>
+      <a href="#panel">Panel admin</a>
+      <a href="#privasi">Privasi</a>
+      <a href="#mulai">Mulai</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero" aria-labelledby="h1">
+    <div class="wrap hero-in">
+      <div class="pitch">
+        <h1 id="h1">Hadir di lokasi <span>Terbukti di catatan</span></h1>
+        <p class="lead"><b lang="en">Smart Attendance</b> untuk kontraktor: absen dengan wajah dan lokasi di ponsel, rekapnya tersusun di panel admin.</p>
+        <div class="actions">
+          <a class="btn primary lg" href="https://admin.presentia.my.id/">Buka panel admin</a>
+          <button class="btn lg" type="button">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+            Unduh aplikasi
+          </button>
+        </div>
+        <details class="howto" id="mulai">
+          <summary>
+            Cara mulai pakai Presentia
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="howto-body">
+            <div>
+              <h3>Admin perusahaan</h3>
+              <ol>
+                <li>Buat perusahaan di panel.</li>
+                <li>Tandai lokasi kerja dan radiusnya di peta.</li>
+                <li>Bagikan kode undangan ke karyawan.</li>
+              </ol>
+            </div>
+            <div>
+              <h3>Karyawan</h3>
+              <ol>
+                <li>Pasang aplikasi Android.</li>
+                <li>Masukkan kode undangan dari admin.</li>
+                <li>Wajah direkam otomatis, lalu Anda bisa absen.</li>
+              </ol>
+            </div>
+          </div>
+        </details>
+        <p class="day-label">Satu hari di ponsel:</p>        <div class="day" role="group" aria-label="Lihat satu hari kerja di ponsel">
+          <button type="button" data-step="0" aria-pressed="true">Masuk</button>
+          <button type="button" data-step="1" aria-pressed="false">Pindah</button>
+          <button type="button" data-step="2" aria-pressed="false">Pulang</button>
+        </div>
+      </div>
+
+      <figure class="phone" aria-label="Contoh layar Beranda di aplikasi Presentia">
+        <div class="screen">
+          <div class="app-head">
+            <small id="pDate">Sabtu, 7 November</small>
+            <b>Halo, Budi</b>
+          </div>
+          <div class="app-card app-site">
+            <div id="pMap" class="p-map"></div>
+            <div class="app-row">
+              <div><b id="pSite">Gudang Kalasan</b><small id="pDist">38 m dari titik</small></div>
+              <span class="pill ok">Dalam radius</span>
+            </div>
+          </div>
+          <div class="app-card">
+            <div class="app-row"><b>Kehadiran hari ini</b><span class="pill ok" id="pBadge">Sedang bekerja</span></div>
+            <div class="app-times">
+              <div><small>Masuk</small><b>07.12</b></div>
+              <div><small>Pulang</small><b id="pOut">—</b></div>
+              <div><small>Jadwal</small><b>07.30–16.00</b></div>
+            </div>
+            <p class="app-where" id="pWhere">Gudang Kalasan sejak 07.12</p>
+            <div class="app-btn" id="pBtn">Absen Pulang</div>
+          </div>
+          <div class="app-tiles" id="pTiles">
+            <div><b>Ajukan Izin</b><small>Sakit atau keperluan lain</small></div>
+            <div><b>Absen Darurat</b><small>Kendala di lapangan</small></div>
+          </div>
+          <p class="app-note" id="pNote" hidden>Tanpa sinyal. 1 presensi tersimpan di ponsel.</p>
+          <div class="app-nav" aria-hidden="true"><b>Beranda</b><span>Riwayat</span><span>Profil</span></div>
+        </div>
+        <figcaption>Contoh data</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec" id="fitur" aria-labelledby="h-a">
+    <div class="wrap row">
+      <div class="copy">
+        <h2 id="h-a">Wajah dan lokasi, di setiap absen</h2>
+        <p>Karyawan memindai wajah di dalam radius proyek. Setiap absen meminta kedipan dan satu gerakan acak, jadi foto atau rekaman video tidak bisa dipakai.</p>
+        <p>Setiap catatan menyimpan jarak dari titik, akurasi GPS, jam ponsel dan waktu server. Karyawan tidak bisa mengubahnya setelah tersimpan.</p>
+      </div>
+      <figure class="visual scene">
+        <svg viewBox="0 0 760 560" role="img" aria-label="Ilustrasi: seorang karyawan berdiri di dalam lingkaran radius proyek, 38 meter dari titik lokasi, sementara ponselnya memeriksa kedipan dan gerakan acak.">
+          <ellipse cx="300" cy="290" rx="250" ry="92" fill="#BFDCD8" fill-opacity=".45" stroke="#0E6B63" stroke-width="2.5"/>
+          <g fill="none" stroke="#4F978F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M350 268V62M372 268V62M350 262l22-28-22-28 22-28-22-28 22-28-22-28 22-28"/>
+            <path d="M361 30 250 62M361 30l108 32M361 30V62"/>
+          </g>
+          <path d="M240 62h236" stroke="#0A524C" stroke-width="9" stroke-linecap="round"/>
+          <rect x="446" y="66" width="30" height="24" rx="4" fill="#0A524C"/>
+          <path d="M280 66v62" stroke="#0A524C" stroke-width="2.5"/>
+          <rect x="246" y="128" width="68" height="9" rx="3" fill="#0A524C"/>
+          <g fill="#E2F0EE"><rect x="118" y="160" width="124" height="46"/><rect x="118" y="214" width="124" height="44"/></g>
+          <g fill="#4F978F"><rect x="114" y="110" width="9" height="156" rx="2"/><rect x="176" y="110" width="9" height="156" rx="2"/><rect x="238" y="146" width="9" height="120" rx="2"/></g>
+          <g fill="#0E6B63"><rect x="100" y="152" width="160" height="9" rx="3"/><rect x="100" y="206" width="160" height="9" rx="3"/><rect x="100" y="260" width="160" height="9" rx="3"/></g>
+          <path d="M300 290 398 342" stroke="#13201E" stroke-width="2.5" stroke-dasharray="3 8" stroke-linecap="round"/>
+          <path d="M300 290v-22" stroke="#0E6B63" stroke-width="4" stroke-linecap="round"/>
+          <rect x="287" y="242" width="26" height="26" rx="8" fill="#0E6B63"/>
+          <circle cx="300" cy="255" r="4.5" fill="#fff"/>
+          <ellipse cx="406" cy="350" rx="30" ry="10" fill="#2F6BE0" fill-opacity=".22"/>
+          <ellipse cx="406" cy="350" rx="9" ry="4" fill="#2F6BE0"/>
+          <rect x="394" y="306" width="10" height="42" rx="4" fill="#13201E"/><rect x="408" y="306" width="10" height="42" rx="4" fill="#13201E"/>
+          <rect x="390" y="264" width="32" height="50" rx="9" fill="#0E6B63"/>
+          <path d="M392 272h28M392 292h28" stroke="#E2A93B" stroke-width="3"/>
+          <path d="M420 274l24-6" stroke="#0E6B63" stroke-width="8" stroke-linecap="round"/>
+          <rect x="442" y="254" width="12" height="22" rx="3" fill="#13201E"/>
+          <circle cx="406" cy="249" r="13" fill="#B98563"/>
+          <path d="M391 247a15 15 0 0 1 30 0h4v4h-38v-4z" fill="#E2A93B"/>
+          <g class="scene-tag"><rect x="404" y="186" width="132" height="36" rx="9"/><text x="470" y="210" text-anchor="middle">Radius 120 m</text></g>
+          <g class="scene-tag"><rect x="240" y="324" width="134" height="36" rx="9"/><text x="307" y="348" text-anchor="middle">38 m dari titik</text></g>
+          <g transform="translate(0 30)">
+          <rect x="556" y="48" width="184" height="404" rx="28" fill="#13201E"/>
+          <rect x="566" y="58" width="164" height="384" rx="20" fill="#F6F8F7"/>
+          <g fill="none" stroke="#0E6B63" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M606 118V92h26M664 92h26v26M606 158v26h26M690 158v26h-26"/></g>
+          <circle cx="648" cy="138" r="9" fill="#0E6B63"/>
+          <g fill="none" stroke="#0E6B63" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M578 226l6 6 11-12M578 266l6 6 11-12"/></g>
+          <text x="604" y="233" class="scene-t">Kedip</text>
+          <text x="604" y="273" class="scene-t">Gerakan acak</text>
+          <rect x="582" y="300" width="132" height="34" rx="7" fill="#E2F0EE" stroke="#BFDCD8"/>
+          <text x="648" y="323" text-anchor="middle" class="scene-t ok">Dalam radius</text>
+          <rect x="582" y="354" width="132" height="58" rx="11" fill="#0E6B63"/>
+          <text x="648" y="389" text-anchor="middle" class="scene-t on">Absen Masuk</text>
+          </g>
+        </svg>
+        <div class="stamp">
+          <div class="app-row"><span class="pill ok">Masuk</span><time>07.12</time></div>
+          <b>Proyek Kalasan</b>
+          <small>Jam ponsel 07.12.08 · Server 07.12.10</small>
+          <small>GPS ±9 m · Contoh data</small>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec tint" aria-labelledby="h-b">
+    <div class="wrap row flip">
+      <div class="copy">
+        <h2 id="h-b">Pindah proyek atau hilang sinyal, absen tetap jalan</h2>
+        <p>Satu shift bisa melewati beberapa lokasi, dan jam kerja dihitung per lokasi. Absen yang dibuat tanpa sinyal tersimpan di ponsel dan terkirim saat sinyal kembali, tanpa catatan ganda.</p>
+        <p>Di luar radius? Absen Darurat menyimpan lokasi dan alasan, lalu menunggu keputusan atasan atau admin.</p>
+      </div>
+      <figure class="visual ledger">
+        <header><b>Sabtu, 7 November</b><span class="demo">Contoh data</span></header>
+        <ol>
+          <li><time>07.12</time><span><b>Masuk</b>Gudang Kalasan</span><em class="pill ok">Terkirim</em></li>
+          <li><time>11.40</time><span><b>Pindah</b>Proyek Prambanan</span><em class="pill warn">Terkirim 12.05</em></li>
+          <li><time>17.04</time><span><b>Pulang</b>Proyek Prambanan</span><em class="pill ok">Terkirim</em></li>
+        </ol>
+        <footer>
+          <div><small>Gudang Kalasan</small><b>4 j 28 mnt</b></div>
+          <div><small>Proyek Prambanan</small><b>5 j 24 mnt</b></div>
+          <div><small>Total</small><b>9 j 52 mnt</b></div>
+        </footer>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec desk" id="panel" aria-labelledby="h-panel">
+    <div class="wrap desk-h">
+      <div>
+        <h2 id="h-panel">Siapa di proyek mana, terlihat sejak pagi</h2>
+        <p class="lead" id="shotText">Panel web menampilkan siapa yang sudah hadir di lokasi mana, dan apa yang perlu ditindak hari ini.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Pilih halaman panel">
+        <button type="button" data-shot="ringkasan" aria-pressed="true">Ringkasan</button>
+        <button type="button" data-shot="pengajuan" aria-pressed="false">Pengajuan</button>
+        <button type="button" data-shot="rekap" aria-pressed="false">Rekap</button>
+      </div>
+    </div>
+    <figure class="shot">
+      <div class="shot-frame">
+        <img data-shot-img="ringkasan" src="img/ringkasan.png" width="2880" height="1800" loading="lazy" alt="Halaman Ringkasan: 9 dari 11 karyawan sudah hadir, dirinci per lokasi, dengan daftar yang perlu tindakan.">
+        <img data-shot-img="pengajuan" src="img/pengajuan.png" width="2880" height="1800" loading="lazy" alt="Halaman Pengajuan: daftar izin, lembur dan Absen Darurat beserta peninjau dan statusnya." hidden>
+        <img data-shot-img="rekap" src="img/rekap.png" width="2880" height="4202" loading="lazy" alt="Halaman Rekap: skor kehadiran bulanan dan peta kehadiran per karyawan per hari." hidden>
+      </div>
+      <figcaption>Tangkapan layar panel dengan contoh data.</figcaption>
+    </figure>
+  </section>
+
+  <section class="privacy" id="privasi" aria-labelledby="h-priv">
+    <div class="wrap">
+      <div class="frame">
+        <svg class="c tl" viewBox="0 0 70 70" aria-hidden="true"><path d="M9 61V9h52"/></svg><svg class="c tr" viewBox="0 0 70 70" aria-hidden="true"><path d="M9 61V9h52"/></svg><svg class="c bl" viewBox="0 0 70 70" aria-hidden="true"><path d="M9 61V9h52"/></svg><svg class="c br" viewBox="0 0 70 70" aria-hidden="true"><path d="M9 61V9h52"/></svg>
+        <h2 id="h-priv">Data wajah tidak pernah meninggalkan ponsel</h2>
+      </div>
+      <div class="vows">
+        <p><b>Tidak diunggah</b> Pola wajah tersimpan terenkripsi di ponsel karyawan. Server hanya menerima hasil absen.</p>
+        <p><b>Terikat ke satu ponsel</b> Absen hanya bisa dari ponsel yang terdaftar, untuk mencegah titip absen.</p>
+        <p><b>Riwayat milik karyawan</b> Karyawan tetap bisa melihat riwayat kerjanya sendiri, juga dari perusahaan sebelumnya.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="h-crew">
+    <div class="wrap row">
+      <div class="copy">
+        <h2 id="h-crew">Catatan absensi pribadi mandor</h2>
+        <p>Tukang, kenek dan laden tidak perlu punya akun. Mandor mencatat kru hariannya sendiri di Kru Saya, lalu melihat rekap mingguan.</p>
+        <p>Data ini tidak dikirim ke admin.</p>
+      </div>
+      <figure class="visual crew">
+        <header><b>Kru Saya</b><span class="demo">Sabtu, 7 November · Contoh data</span></header>
+        <ul>
+          <li><span><b>Tony</b>Tukang Batu</span><em class="pill ok">Hadir</em></li>
+          <li><span><b>Steve</b>Kenek</span><em class="pill ok">Hadir</em></li>
+          <li><span><b>Bruce</b>Laden</span><em class="pill warn">½ hari</em></li>
+          <li><span><b>Peter</b>Tukang Kayu</span><em class="pill bad">Tidak hadir</em></li>
+        </ul>
+      </figure>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span class="brand small">
+      <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0E6B63"/><path d="M8 13V8h5M19 8h5v5M8 19v5h5M19 24h5v-5" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="16" cy="16" r="2.6" fill="#fff"/></svg>
+      <b>presentia</b>
+    </span>
+    <span>Presensi karyawan proyek, terverifikasi wajah dan lokasi.</span>
+  </div>
+</footer>
+</body>
+</html>

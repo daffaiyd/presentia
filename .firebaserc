@@ -2,6 +2,19 @@
   "projects": {
     "default": "presentia-app-zpkqm"
   },
-  "targets": {},
+  "targets": {
+    "presentia-app-zpkqm": {
+      "hosting": {
+        "panel": ["presentia-app-zpkqm"],
+        "landing": ["presentia-landing-aebb5"]
+      }
+    },
+    "demo-presentia": {
+      "hosting": {
+        "panel": ["demo-presentia"],
+        "landing": ["demo-presentia-landing"]
+      }
+    }
+  },
   "etags": {}
 }

@@ -65,9 +65,18 @@ once:
    Release builds need their own key's SHA-1 too. Afterwards, download `google-services.json` again.
 3. **Deploy the security rules, the admins index and the web panel:**
    ```bash
-   firebase deploy --only firestore,hosting --project presentia-app-zpkqm
+   firebase deploy --only firestore,hosting:panel --project presentia-app-zpkqm
    ```
-   The panel is then live at https://presentia-app-zpkqm.web.app.
+   The panel is then live at https://presentia-app-zpkqm.web.app and https://admin.presentia.my.id.
+4. **Deploy the landing page** ([`landing/`](landing/), a second Hosting site). Create the site once:
+   ```bash
+   firebase hosting:sites:create presentia-landing-aebb5 --project presentia-app-zpkqm
+   ```
+   The site ID must match `.firebaserc` under `targets`. Then deploy:
+   ```bash
+   firebase deploy --only hosting:landing --project presentia-app-zpkqm
+   ```
+   In the Firebase console, open that site under Hosting and add `presentia.my.id` as a custom domain.
 
 ## 3. Web panel (company admins)
 
@@ -98,6 +107,12 @@ firebase emulators:start --only auth,firestore,hosting --project demo-presentia
 ```
 
 Then open http://localhost:5000.
+
+The landing page in [`landing/`](landing/) is plain HTML, CSS and JS with no build step. Preview it with:
+
+```bash
+npx --yes http-server landing -p 5050 -c-1
+```
 
 ## 4. How it works
 
