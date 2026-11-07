@@ -47,13 +47,11 @@
     phoneMap.setView(SITES.gudang.at, 15.6, { animate: false });
   }
 
-  // Satu hari di ponsel: berganti sendiri, berhenti begitu tombol ditekan.
-  const stepBtns = [...document.querySelectorAll('[data-step]')];
+  // Satu hari di ponsel: Masuk, Pindah, Pulang berganti sendiri selama ponsel terlihat.
   let current = 0;
   const show = (i) => {
     current = i;
     const s = STEPS[i];
-    stepBtns.forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)));
     $('pSite').textContent = SITES[s.site].name;
     $('pDist').textContent = s.dist;
     $('pBadge').textContent = s.badge;
@@ -73,12 +71,10 @@
       phoneMap.setView(SITES[s.site].at, 15.6, { animate: !reduced, duration: 0.8 });
     }
   };
-
-  let timer = 0;
-  const stop = () => { clearInterval(timer); timer = 0; };
-  stepBtns.forEach((btn, i) => { btn.onclick = () => { stop(); show(i); }; });
+  let phoneVisible = true;
+  if ('IntersectionObserver' in window) new IntersectionObserver(([e]) => { phoneVisible = e.isIntersecting; }).observe(document.querySelector('.phone'));
   if (!reduced) {
-    timer = setInterval(() => { if (!document.hidden) show((current + 1) % STEPS.length); }, 4200);
+    setInterval(() => { if (!document.hidden && phoneVisible) show((current + 1) % STEPS.length); }, 4200);
   }
 
   // Tangkapan layar panel
