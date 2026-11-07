@@ -29,6 +29,3 @@ tests/rules/node_modules/
 
 # Cadangan data Firestore (berisi data pribadi)
 backups/
-
-# APK yang diunduh dari halaman depan (dibuat ulang dengan flutter build apk, lihat README)
-landing/unduh/*.apk

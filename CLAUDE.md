@@ -5,8 +5,8 @@ Multi-company, face-verified attendance for construction contractors.
 - **Web panel** (`panel/`, static JS + Firebase JS SDK, Firebase Hosting) for each company's admins.
 - **Landing page** (`landing/`, static HTML/CSS/JS, its own Hosting site, for `presentia.my.id`). Its copy must stay
   true to the product: no invented customers, numbers or pricing. Sample data is labelled "Contoh data"; sample people
-  have one-word names and no employee codes, and the sample company is PT Presentia. "Unduh aplikasi" downloads `landing/unduh/presentia.apk`
-  (gitignored; rebuild it before deploying, see README).
+  have one-word names and no employee codes, and the sample company is PT Presentia. "Unduh aplikasi" downloads the latest release
+  of the public repo `daffaiyd/presentia-app` (Firebase Hosting refuses APKs on Spark; see README §2).
 - **Firebase** (Auth + Firestore + Hosting) behind both, on the free Spark plan: no Cloud Functions, no Storage.
 
 UI text is Indonesian. The owner prefers to talk in English. It's a class project: the owner wants the
