@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -6,35 +6,49 @@ import 'package:provider/provider.dart';
 import '../core/formatters.dart';
 import '../core/theme.dart';
 import '../data/session.dart';
+import '../models/attendance.dart';
 import '../models/models.dart';
 import '../widgets/common.dart';
 import 'history_screen.dart';
 import 'request_status_screen.dart';
 
-void showPhoto(BuildContext context, String src) {
-  final isRemote = src.startsWith('http');
+/// Menampilkan foto lampiran pengajuan (dimuat dari server bila perlu).
+Future<void> showRequestPhoto(BuildContext context, LeaveRequest r) async {
+  final s = context.read<Session>();
+  Uint8List? bytes;
+  var started = false;
   showDialog(
     context: context,
     builder: (c) => Dialog(
       insetPadding: const EdgeInsets.all(16),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Flexible(
-          child: InteractiveViewer(
-            child: isRemote
-                ? Image.network(src, fit: BoxFit.contain, loadingBuilder: (_, child, p) => p == null ? child : const Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()))
-                : Image.file(File(src), fit: BoxFit.contain),
+      child: StatefulBuilder(builder: (c, setD) {
+        if (!started) {
+          started = true;
+          s.repo!.loadPhoto(s.cid, r.id).then((b) {
+            if (c.mounted) setD(() => bytes = b ?? Uint8List(0));
+          }).catchError((_) {
+            if (c.mounted) setD(() => bytes = Uint8List(0));
+          });
+        }
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+            child: bytes == null
+                ? const Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator())
+                : bytes!.isEmpty
+                    ? const Padding(padding: EdgeInsets.all(28), child: Text('Foto tidak bisa dimuat.', style: T.bodyMuted))
+                    : InteractiveViewer(child: Image.memory(bytes!, fit: BoxFit.contain)),
           ),
-        ),
-        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup')),
-      ]),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup')),
+        ]);
+      }),
     ),
   );
 }
 
-Map<String, List<T>> groupByDate<T>(List<T> items, DateTime Function(T) dateOf) {
-  final map = <String, List<T>>{};
+Map<String, List<E>> groupByDate<E>(List<E> items, DateTime Function(E) dateOf) {
+  final map = <String, List<E>>{};
   for (final i in items) {
     map.putIfAbsent(Fmt.dateKey(dateOf(i)), () => []).add(i);
   }
@@ -78,8 +92,6 @@ class RequestListScreen extends StatefulWidget {
 class _RequestListScreenState extends State<RequestListScreen> {
   late DateTime _month = widget.month;
 
-  String get _title => switch (widget.type) { RequestType.izin => 'Izin', RequestType.sakit => 'Sakit', RequestType.darurat => 'Absen Darurat' };
-
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
@@ -88,15 +100,13 @@ class _RequestListScreenState extends State<RequestListScreen> {
     final waiting = list.where((r) => r.status == RequestStatus.menunggu).length;
     final approved = list.where((r) => r.status == RequestStatus.disetujui).length;
     final rejected = list.where((r) => r.status == RequestStatus.ditolak).length;
+    final title = widget.type.label;
 
     final String sub = switch (widget.type) {
       RequestType.izin => 'Keluarga & Tugas Luar · Tidak termasuk Sakit',
       RequestType.sakit => 'Pengajuan khusus alasan kesehatan',
-      RequestType.darurat => [
-          '$waiting menunggu',
-          '$approved disetujui',
-          if (rejected > 0) '$rejected ditolak',
-        ].join(' · '),
+      RequestType.lembur => '${Fmt.duration(list.where((r) => r.status == RequestStatus.disetujui).fold<int>(0, (a, r) => a + r.overtimeMinutes))} disetujui',
+      RequestType.darurat => ['$waiting menunggu', '$approved disetujui', if (rejected > 0) '$rejected ditolak'].join(' · '),
     };
     final groups = groupByDate(list, (r) => r.refDate);
 
@@ -104,8 +114,8 @@ class _RequestListScreenState extends State<RequestListScreen> {
       body: SafeArea(
         child: Column(children: [
           ScreenHeader(
-            title: _title,
-            subtitle: '${Fmt.monthYear(_month)} · ${s.project?.name ?? ''}',
+            title: title,
+            subtitle: '${Fmt.monthYear(_month)} · ${s.company?.name ?? ''}',
             back: true,
             trailing: MonthButton(month: _month, onChanged: (m) => setState(() => _month = m)),
           ),
@@ -116,16 +126,17 @@ class _RequestListScreenState extends State<RequestListScreen> {
                   RequestType.izin => Icons.event_note_outlined,
                   RequestType.sakit => Icons.medical_services_outlined,
                   RequestType.darurat => Icons.error_outline_rounded,
+                  RequestType.lembur => Icons.more_time_rounded,
                 },
                 title: '${list.length} pengajuan',
                 subtitle: sub,
               ),
               if (list.isEmpty)
-                EmptyState(icon: Icons.inbox_outlined, text: 'Belum ada pengajuan ${_title.toLowerCase()} pada ${Fmt.monthYear(_month)}.')
+                EmptyState(icon: Icons.inbox_outlined, text: 'Belum ada pengajuan ${title.toLowerCase()} pada ${Fmt.monthYear(_month)}.')
               else
                 for (final e in groups.entries) ...[
                   DateHeading(Fmt.date(Fmt.parseDateKey(e.key))),
-                  for (final r in e.value) ...[_RequestCard(r), const SizedBox(height: 8)],
+                  for (final r in e.value) ...[RequestCard(r), const SizedBox(height: 8)],
                 ],
               if (widget.type == RequestType.sakit) ...[
                 const SizedBox(height: 8),
@@ -140,31 +151,41 @@ class _RequestListScreenState extends State<RequestListScreen> {
   }
 }
 
-class _RequestCard extends StatelessWidget {
+class RequestCard extends StatelessWidget {
   final LeaveRequest r;
-  const _RequestCard(this.r);
+  final VoidCallback? onTap;
+  final bool showName;
+  const RequestCard(this.r, {super.key, this.onTap, this.showName = false});
 
   @override
   Widget build(BuildContext context) {
-    final darurat = r.type == RequestType.darurat;
     final String head = switch (r.type) {
-      RequestType.darurat => '${r.attendanceKind?.label ?? 'Absen Masuk'} · ${Fmt.time(r.createdAt)}',
+      RequestType.darurat => '${r.attendanceKind?.label ?? 'Absen Masuk'} · ${Fmt.time(r.eventTime ?? r.createdAt)}',
       RequestType.sakit => 'Sakit · ${r.days} hari',
-      RequestType.izin => '${r.categoryLabel} · ${r.days} hari',
+      RequestType.izin => '${r.categoryLabel.isEmpty ? 'Izin' : r.categoryLabel} · ${r.days} hari',
+      RequestType.lembur => 'Lembur · ${Fmt.duration(r.overtimeMinutes)}',
     };
     final String foot;
-    if (darurat) {
-      foot = '${Fmt.meters(r.distance ?? 0)} dari titik · ${r.status == RequestStatus.menunggu ? 'Ditinjau Mandor' : (r.reviewedByName ?? r.mandorName)}';
+    if (r.type == RequestType.darurat) {
+      foot = '${r.distance == null ? '' : '${Fmt.meters(r.distance!)} dari titik · '}${r.status == RequestStatus.menunggu ? 'Ditinjau ${r.reviewerLabel}' : (r.reviewedByName ?? r.reviewerLabel)}';
     } else if (r.status == RequestStatus.menunggu) {
-      foot = 'Diajukan ${Fmt.dayMonthShort(r.createdAt)} · ${Fmt.timeWib(r.createdAt)}';
+      foot = 'Diajukan ${Fmt.dayMonthShort(r.createdAt)} · ${Fmt.timeWib(r.createdAt)} · ke ${r.reviewerLabel}';
     } else {
       final at = r.reviewedAt ?? r.createdAt;
-      foot = '${r.reviewedByName ?? r.mandorName} · ${Fmt.dayMonthShort(at)}, ${Fmt.timeWib(at)}';
+      foot = '${r.reviewedByName ?? r.reviewerLabel} · ${Fmt.dayMonthShort(at)}, ${Fmt.timeWib(at)}';
     }
 
     return AppCard(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RequestStatusScreen(request: r))),
+      onTap: onTap ?? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RequestStatusScreen(request: r))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (showName) ...[
+          Row(children: [
+            AvatarInitials(r.employeeName, size: 30),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${r.employeeName} · ${r.position}', style: T.label)),
+          ]),
+          const SizedBox(height: 8),
+        ],
         Row(children: [
           Expanded(child: Text(head, style: T.title)),
           const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textFaint),
@@ -173,10 +194,10 @@ class _RequestCard extends StatelessWidget {
         Pill.status(r.status.label),
         const SizedBox(height: 8),
         Text(r.reason, style: T.body.copyWith(fontSize: 13), maxLines: 3, overflow: TextOverflow.ellipsis),
-        if (r.photoUrl != null) ...[
+        if (r.hasPhoto) ...[
           const SizedBox(height: 8),
           GestureDetector(
-            onTap: () => showPhoto(context, r.photoUrl!),
+            onTap: () => showRequestPhoto(context, r),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.attach_file_rounded, size: 14, color: AppColors.primary),
               const SizedBox(width: 4),
@@ -203,54 +224,49 @@ class LateListScreen extends StatefulWidget {
 
 class _LateListScreenState extends State<LateListScreen> {
   late DateTime _month = widget.month;
-  Stream<List<AttendanceDay>>? _stream;
+  Stream<List<AttendanceEvent>>? _stream;
   String? _key;
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
-    final u = s.user!;
+    if (s.employee == null || s.repo == null || s.person == null) return const Scaffold();
+    final e = s.employee!;
     final key = Fmt.monthKey(_month);
     if (_key != key) {
       _key = key;
-      _stream = s.repo!.watchMonth(u.uid, key);
+      _stream = s.repo!.watchMyMonth(s.cid, s.person!.uid, key);
     }
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
           ScreenHeader(
             title: 'Telat',
-            subtitle: '${Fmt.monthYear(_month)} · ${s.project?.name ?? ''}',
+            subtitle: '${Fmt.monthYear(_month)} · ${s.company?.name ?? ''}',
             back: true,
             trailing: MonthButton(month: _month, onChanged: (m) => setState(() => _month = m)),
           ),
           Expanded(
-            child: StreamBuilder<List<AttendanceDay>>(
+            child: StreamBuilder<List<AttendanceEvent>>(
               stream: _stream,
               builder: (context, snap) {
-                final days = [...(snap.data ?? const <AttendanceDay>[])];
-                for (final r in s.pending.where((r) => r.date.startsWith(key) && r.kind == AttendanceKind.masuk)) {
-                  if (!days.any((d) => d.date == r.date)) {
-                    days.add(AttendanceDay(uid: r.uid, projectId: r.projectId, date: r.date).merge(r.kind, r.mark));
-                  }
-                }
-                final late = days.where((d) => (d.checkIn?.lateMinutes ?? 0) > 0).toList();
-                final total = late.fold<int>(0, (a, d) => a + d.checkIn!.lateMinutes);
-                final groups = groupByDate(late, (d) => d.day);
+                final late = monthShifts(s, snap.data ?? const [], _month).where((d) => d.lateMinutes > 0).toList();
+                final total = late.fold<int>(0, (a, d) => a + d.lateMinutes);
+                final groups = groupByDate(late, (d) => Fmt.parseDateKey(d.date));
                 return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
                   _SummaryCard(
                     icon: Icons.timer_outlined,
                     title: '$total menit terlambat',
-                    subtitle: '${late.length} hari · Jadwal masuk ${Fmt.hhmm(u.scheduleStart)} WIB',
+                    subtitle: '${late.length} hari · Jadwal masuk ${Fmt.hhmm(e.scheduleStart)} WIB',
                   ),
                   if (snap.connectionState == ConnectionState.waiting && snap.data == null)
                     const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
                   else if (late.isEmpty)
                     EmptyState(icon: Icons.verified_outlined, text: 'Tidak ada keterlambatan pada ${Fmt.monthYear(_month)}.')
                   else
-                    for (final e in groups.entries) ...[
-                      DateHeading(Fmt.date(Fmt.parseDateKey(e.key))),
-                      for (final d in e.value) ...[_lateCard(d, u.scheduleStart), const SizedBox(height: 8)],
+                    for (final g in groups.entries) ...[
+                      DateHeading(Fmt.date(Fmt.parseDateKey(g.key))),
+                      for (final d in g.value) ...[_lateCard(d, e.scheduleStart), const SizedBox(height: 8)],
                     ],
                   if (late.isNotEmpty) const FooterNote('Semua catatan keterlambatan bulan ini telah ditampilkan.'),
                 ]);
@@ -262,12 +278,12 @@ class _LateListScreenState extends State<LateListScreen> {
     );
   }
 
-  Widget _lateCard(AttendanceDay d, String start) {
-    final m = d.checkIn!;
+  Widget _lateCard(Shift d, String start) {
+    final m = d.masuk!;
     final how = switch (m.source) {
       'darurat' => 'Disetujui melalui Absen Darurat',
-      'offline' => 'Tersimpan offline · ${m.inRadius ? 'Dalam radius' : 'Di luar radius'}, ${Fmt.meters(m.distance)}',
-      _ => 'Masuk tercatat · ${m.inRadius ? 'Dalam radius' : 'Di luar radius'}, ${Fmt.meters(m.distance)}',
+      'offline' => 'Tersimpan offline · ${m.projectName.isEmpty ? 'lokasi bebas' : m.projectName}',
+      _ => 'Masuk tercatat · ${m.projectName.isEmpty ? 'lokasi bebas' : m.projectName}${m.distance == null ? '' : ', ${Fmt.meters(m.distance!)}'}',
     };
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -308,12 +324,12 @@ class _OfflineListScreenState extends State<OfflineListScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
-    final list = [...s.pending]..sort((a, b) => b.mark.time.compareTo(a.mark.time));
-    final groups = groupByDate(list, (r) => r.mark.time);
+    final list = [...s.pending]..sort((a, b) => b.time.compareTo(a.time));
+    final groups = groupByDate(list, (r) => r.time);
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
-          ScreenHeader(title: 'Presensi Offline', subtitle: '${Fmt.monthYear(DateTime.now())} · ${s.project?.name ?? ''}', back: true),
+          ScreenHeader(title: 'Presensi Offline', subtitle: '${Fmt.monthYear(DateTime.now())} · ${s.company?.name ?? ''}', back: true),
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
               _SummaryCard(
@@ -331,7 +347,7 @@ class _OfflineListScreenState extends State<OfflineListScreen> {
                   for (final r in e.value) ...[
                     AppCard(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${r.kind.label} · ${Fmt.time(r.mark.time)}', style: T.title),
+                        Text('${r.kind.label} · ${Fmt.time(r.time)}', style: T.title),
                         const SizedBox(height: 6),
                         const Pill('Belum terkirim', tone: Tone.info),
                         const SizedBox(height: 8),
@@ -339,7 +355,10 @@ class _OfflineListScreenState extends State<OfflineListScreen> {
                         const SizedBox(height: 8),
                         const Divider(height: 1, color: AppColors.divider),
                         const SizedBox(height: 8),
-                        Text('${r.mark.inRadius ? 'Dalam radius' : 'Di luar radius'} · ${Fmt.meters(r.mark.distance)} dari titik', style: T.tiny),
+                        Text(
+                          '${r.projectName.isEmpty ? 'Lokasi bebas' : r.projectName}${r.distance == null ? '' : ' · ${r.inRadius ? 'Dalam radius' : 'Di luar radius'}, ${Fmt.meters(r.distance!)}'}',
+                          style: T.tiny,
+                        ),
                       ]),
                     ),
                     const SizedBox(height: 8),

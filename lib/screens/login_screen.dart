@@ -8,6 +8,10 @@ import '../data/repository.dart';
 import '../data/session.dart';
 import '../widgets/common.dart';
 
+enum _Mode { login, register }
+
+/// Masuk / daftar karyawan dengan Google atau email. Akun baru masih kosong;
+/// setelah masuk karyawan memasukkan kode undangan dari admin perusahaan.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -16,35 +20,46 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _id = TextEditingController();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
   final _pw = TextEditingController();
+  _Mode _mode = _Mode.login;
   bool _obscure = true;
   bool _loading = false;
+  bool _googleLoading = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    final msg = context.read<Session>().startupMessage;
-    if (msg != null) {
-      _error = msg;
-      context.read<Session>().startupMessage = null;
+    final s = context.read<Session>();
+    if (s.notice != null) {
+      _error = s.notice;
+      s.notice = null;
     }
   }
 
   @override
   void dispose() {
-    _id.dispose();
+    _name.dispose();
+    _email.dispose();
     _pw.dispose();
     super.dispose();
   }
 
+  bool get _register => _mode == _Mode.register;
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
-    final id = _id.text.trim();
+    final name = _name.text.trim();
+    final email = _email.text.trim();
     final pw = _pw.text;
-    if (id.isEmpty || pw.isEmpty) {
-      setState(() => _error = 'Isi ID Pekerja / Nomor HP dan password.');
+    if ((_register && name.isEmpty) || email.isEmpty || pw.isEmpty) {
+      setState(() => _error = _register ? 'Isi nama, email dan password.' : 'Isi email dan password.');
+      return;
+    }
+    if (_register && pw.length < 8) {
+      setState(() => _error = 'Password minimal 8 karakter.');
       return;
     }
     setState(() {
@@ -52,7 +67,8 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      await context.read<Session>().login(id, pw);
+      final s = context.read<Session>();
+      _register ? await s.register(name, email, pw) : await s.signInEmail(email, pw);
     } on AuthFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -62,26 +78,67 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _google() async {
+    setState(() {
+      _googleLoading = true;
+      _error = null;
+    });
+    try {
+      await context.read<Session>().signInGoogle();
+    } on AuthFailure catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Gagal masuk dengan Google. Coba lagi.');
+    } finally {
+      if (mounted) setState(() => _googleLoading = false);
+    }
+  }
+
   void _forgot() {
+    final email = TextEditingController(text: _email.text.trim());
+    String? err;
+    var sending = false;
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const IconBox(Icons.lock_reset_rounded, size: 40),
-            const SizedBox(height: 12),
-            const Text('Lupa password?', style: T.h3),
-            const SizedBox(height: 6),
-            const Text(
-              'Password hanya dapat diatur ulang oleh admin proyek. Hubungi admin atau mandor Anda dengan menyebutkan ID Pekerja.',
-              style: T.bodyMuted,
-            ),
-            const SizedBox(height: 18),
-            PrimaryButton(label: 'Mengerti', onPressed: () => Navigator.pop(c)),
-          ]),
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 16 + MediaQuery.of(c).viewInsets.bottom),
+          child: SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const IconBox(Icons.lock_reset_rounded, size: 40),
+              const SizedBox(height: 12),
+              const Text('Lupa password?', style: T.h3),
+              const SizedBox(height: 6),
+              const Text('Kami kirimkan tautan untuk membuat password baru ke email Anda.', style: T.bodyMuted),
+              const SizedBox(height: 14),
+              const Text('Email', style: T.label),
+              const SizedBox(height: 6),
+              TextField(controller: email, keyboardType: TextInputType.emailAddress, autocorrect: false, style: T.body, decoration: fieldDecoration(error: err)),
+              const SizedBox(height: 16),
+              PrimaryButton(
+                label: 'Kirim tautan',
+                loading: sending,
+                onPressed: () async {
+                  setSheet(() {
+                    sending = true;
+                    err = null;
+                  });
+                  try {
+                    await context.read<Session>().sendPasswordReset(email.text);
+                    if (c.mounted) Navigator.pop(c);
+                    if (mounted) showSnack(context, 'Tautan dikirim. Periksa email Anda.');
+                  } on AuthFailure catch (e) {
+                    setSheet(() => err = e.message);
+                  } finally {
+                    if (c.mounted) setSheet(() => sending = false);
+                  }
+                },
+              ),
+            ]),
+          ),
         ),
       ),
     );
@@ -98,19 +155,42 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 18),
             const _HeroBanner(),
             const SizedBox(height: 22),
-            const Text('Siap mulai bekerja?', style: T.h1),
+            Text(_register ? 'Buat akun' : 'Siap mulai bekerja?', style: T.h1),
             const SizedBox(height: 6),
-            const Text('Masuk untuk mencatat kehadiran di proyek.', style: T.bodyMuted),
-            const SizedBox(height: 20),
-            const Text('ID Pekerja / Nomor HP', style: T.label),
+            Text(
+              _register ? 'Setelah mendaftar, masukkan kode undangan dari perusahaan Anda.' : 'Masuk untuk mencatat kehadiran di proyek.',
+              style: T.bodyMuted,
+            ),
+            const SizedBox(height: 18),
+            SecondaryButton(
+              label: _googleLoading ? 'Menghubungkan…' : 'Lanjutkan dengan Google',
+              icon: Icons.account_circle_outlined,
+              fg: AppColors.text,
+              onPressed: _googleLoading || _loading ? null : _google,
+            ),
+            const SizedBox(height: 14),
+            Row(children: const [
+              Expanded(child: Divider(color: AppColors.border)),
+              Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('atau dengan email', style: T.small)),
+              Expanded(child: Divider(color: AppColors.border)),
+            ]),
+            const SizedBox(height: 14),
+            if (_register) ...[
+              const Text('Nama lengkap', style: T.label),
+              const SizedBox(height: 6),
+              TextField(controller: _name, textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, style: T.body, decoration: fieldDecoration()),
+              const SizedBox(height: 14),
+            ],
+            const Text('Email', style: T.label),
             const SizedBox(height: 6),
             TextField(
-              controller: _id,
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
               autocorrect: false,
               enableSuggestions: false,
               style: T.body,
-              decoration: fieldDecoration(suffix: const Icon(Icons.person_outline_rounded, size: 20, color: AppColors.textFaint)),
+              decoration: fieldDecoration(suffix: const Icon(Icons.mail_outline_rounded, size: 20, color: AppColors.textFaint)),
             ),
             const SizedBox(height: 14),
             const Text('Password', style: T.label),
@@ -128,27 +208,39 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _forgot,
-                style: TextButton.styleFrom(foregroundColor: AppColors.primary, padding: const EdgeInsets.symmetric(horizontal: 4)),
-                child: const Text('Lupa password?', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-              ),
-            ),
+            if (!_register)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _forgot,
+                  style: TextButton.styleFrom(foregroundColor: AppColors.primary, padding: const EdgeInsets.symmetric(horizontal: 4)),
+                  child: const Text('Lupa password?', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ),
+              )
+            else
+              const SizedBox(height: 14),
             if (_error != null) ...[
               InfoBanner(_error!, tone: Tone.danger, icon: Icons.error_outline_rounded),
               const SizedBox(height: 12),
             ] else
               const SizedBox(height: 4),
-            PrimaryButton(label: 'Masuk', icon: Icons.arrow_forward_rounded, loading: _loading, onPressed: _submit),
-            const SizedBox(height: 14),
-            const InfoBanner(
-              'Login pertama? Perekaman wajah dimulai otomatis setelah Anda masuk.',
-              icon: Icons.face_retouching_natural_outlined,
+            PrimaryButton(label: _register ? 'Daftar' : 'Masuk', icon: Icons.arrow_forward_rounded, loading: _loading, onPressed: _googleLoading ? null : _submit),
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton(
+                onPressed: () => setState(() {
+                  _mode = _register ? _Mode.login : _Mode.register;
+                  _error = null;
+                }),
+                style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+                child: Text(_register ? 'Sudah punya akun? Masuk' : 'Belum punya akun? Daftar', style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
             ),
-            const SizedBox(height: 28),
-            const Center(child: Text('Kendala masuk? Hubungi admin proyek.', style: T.small)),
+            const SizedBox(height: 8),
+            const InfoBanner(
+              'Setelah masuk, masukkan kode undangan dari admin perusahaan. Perekaman wajah dimulai otomatis setelahnya.',
+              icon: Icons.qr_code_2_rounded,
+            ),
           ]),
         ),
       ),

@@ -1,76 +1,328 @@
 rules_version = '2';
 
-// Aturan keamanan Firestore untuk Presentia.
-// Deploy: firebase deploy --only firestore:rules
+// Aturan keamanan Firestore untuk Presentia (multi-perusahaan). Model data: docs/DESIGN.md.
+// Diuji dengan emulator: tests/rules (npm test).
+// Deploy: firebase deploy --only firestore
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ------------------------------------------------------------------ helper
+
     function signedIn() { return request.auth != null; }
-    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
-    function isManagerOf(projectId) {
-      return signedIn() && me().role in ['mandor', 'admin'] && me().projectId == projectId;
+
+    function companyDoc(cid) { return /databases/$(database)/documents/companies/$(cid); }
+    function adminDoc(cid, u) { return /databases/$(database)/documents/companies/$(cid)/admins/$(u); }
+    function employeeDoc(cid, eid) { return /databases/$(database)/documents/companies/$(cid)/employees/$(eid); }
+    function requestDoc(cid, rid) { return /databases/$(database)/documents/companies/$(cid)/requests/$(rid); }
+    function inviteDoc(code) { return /databases/$(database)/documents/invites/$(code); }
+    function userDoc(u) { return /databases/$(database)/documents/users/$(u); }
+
+    function isAdmin(cid) { return signedIn() && exists(adminDoc(cid, request.auth.uid)); }
+    function isOwner(cid) { return isAdmin(cid) && get(adminDoc(cid, request.auth.uid)).data.role == 'owner'; }
+
+    function employee(cid, eid) { return get(employeeDoc(cid, eid)).data; }
+
+    // ID karyawan milik pemanggil di perusahaan ini, atau '' bila tidak tertaut (lagi).
+    function myEid(cid) {
+      let e = exists(userDoc(request.auth.uid)) ? get(userDoc(request.auth.uid)).data.get('employment', null) : null;
+      return (e != null && e.companyId == cid && exists(employeeDoc(cid, e.employeeId))
+              && employee(cid, e.employeeId).get('uid', null) == request.auth.uid) ? e.employeeId : '';
+    }
+    function isEmployeeOf(cid) { return signedIn() && myEid(cid) != ''; }
+    function isActiveEmployeeOf(cid) {
+      return isEmployeeOf(cid) && employee(cid, myEid(cid)).status == 'aktif';
+    }
+    // Pemanggil adalah atasan langsung karyawan eid.
+    function isSupervisorOf(cid, eid) {
+      return isEmployeeOf(cid) && eid != myEid(cid) && exists(employeeDoc(cid, eid))
+        && employee(cid, eid).get('supervisorId', null) == myEid(cid);
     }
 
-    // Peta ID Pekerja / nomor HP -> email login. Hanya bisa dibaca per dokumen, tidak bisa didaftar.
-    match /loginIndex/{key} {
-      allow get: if true;
-      allow list, write: if false;
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function isTime(v) { return v is string && v.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
+    function isDateKey(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function isText(v, max) { return v is string && v.size() <= max; }
+
+    // ------------------------------------------------------------------ orang (akun)
+
+    match /users/{userId} {
+      allow get: if signedIn() && request.auth.uid == userId;
+      allow list, delete: if false;
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['name', 'email', 'createdAt', 'employment'])
+        && isText(request.resource.data.name, 100)
+        && request.resource.data.get('employment', null) == null;
+      // Nama boleh diubah. employment hanya boleh dikosongkan, atau diisi dengan karyawan
+      // yang (setelah batch ini) memang tertaut ke akun ini.
+      allow update: if signedIn() && request.auth.uid == userId
+        && changed().hasOnly(['name', 'email', 'employment'])
+        && isText(request.resource.data.name, 100)
+        && (request.resource.data.get('employment', null) == null
+            || (request.resource.data.employment.keys().hasOnly(['companyId', 'employeeId', 'companyName'])
+                && getAfter(employeeDoc(request.resource.data.employment.companyId,
+                                        request.resource.data.employment.employeeId)).data.get('uid', null) == userId));
+
+      match /employments/{id} {
+        allow read: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn() && request.auth.uid == userId
+          && id == request.resource.data.companyId + '_' + request.resource.data.employeeId
+          && getAfter(employeeDoc(request.resource.data.companyId, request.resource.data.employeeId)).data.get('uid', null) == userId;
+        allow update: if signedIn() && request.auth.uid == userId && changed().hasOnly(['endedAt']);
+        allow delete: if false;
+      }
+
+      // Catatan pribadi mandor tentang kru hariannya (tukang, kenek, laden). Hanya pemilik akun
+      // yang bisa membaca dan menulis; admin perusahaan tidak bisa melihatnya.
+      match /crew/{workerId} {
+        allow read, delete: if signedIn() && request.auth.uid == userId;
+        allow create, update: if signedIn() && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['name', 'role', 'phone', 'active', 'createdAt', 'updatedAt'])
+          && isText(request.resource.data.name, 100) && request.resource.data.name.size() > 0
+          && isText(request.resource.data.role, 40)
+          && isText(request.resource.data.get('phone', ''), 30)
+          && request.resource.data.active is bool;
+      }
+
+      match /crewDays/{date} {
+        allow read, delete: if signedIn() && request.auth.uid == userId;
+        allow create, update: if signedIn() && request.auth.uid == userId
+          && isDateKey(date) && request.resource.data.date == date
+          && request.resource.data.keys().hasOnly(['date', 'companyId', 'companyName', 'projectId', 'projectName', 'entries', 'updatedAt'])
+          && isText(request.resource.data.get('projectName', ''), 120)
+          && request.resource.data.entries is map && request.resource.data.entries.size() <= 200;
+      }
     }
 
-    match /users/{uid} {
-      allow get: if signedIn() && (request.auth.uid == uid || isManagerOf(resource.data.projectId));
-      allow list, create, delete: if false;
-      // Pekerja hanya boleh: mengikat perangkat SEKALI dan menandai wajah sudah terdaftar.
-      // Mengganti / melepas perangkat hanya bisa dilakukan admin lewat Firebase Console.
-      allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['deviceId', 'deviceBoundAt', 'faceRegistered', 'faceRegisteredAt'])
-        && (resource.data.get('deviceId', null) == null
-            || resource.data.get('deviceId', '') == ''
-            || request.resource.data.deviceId == resource.data.deviceId)
-        && (resource.data.get('faceRegistered', false) == false
-            || request.resource.data.faceRegistered == true);
-    }
+    // ------------------------------------------------------------------ kode undangan
 
-    match /projects/{projectId} {
-      allow get: if signedIn() && me().projectId == projectId;
-      allow list, create, delete: if false;
-      allow update: if isManagerOf(projectId)
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['lat', 'lng', 'radius', 'updatedAt', 'updatedBy'])
-        && request.resource.data.radius is int
-        && request.resource.data.radius >= 20 && request.resource.data.radius <= 1000;
-    }
-
-    match /attendance/{dayId} {
-      allow get: if signedIn() && (dayId.matches(request.auth.uid + '_[0-9]{8}')
-        || (resource != null && isManagerOf(resource.data.projectId)));
-      allow list: if signedIn() && (resource.data.uid == request.auth.uid || isManagerOf(resource.data.projectId));
-      allow create, update: if signedIn() && (
-        (dayId.matches(request.auth.uid + '_[0-9]{8}')
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.projectId == me().projectId
-          && request.resource.data.deviceId == me().deviceId)
-        || isManagerOf(request.resource.data.projectId)
-      );
-      allow delete: if false;
-    }
-
-    match /requests/{requestId} {
-      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isManagerOf(resource.data.projectId));
+    match /invites/{code} {
+      // Hanya bisa diambil dengan kode persisnya; daftar hanya untuk admin perusahaannya.
+      allow get: if signedIn();
+      allow list: if signedIn() && isAdmin(resource.data.companyId);
       allow create: if signedIn()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.projectId == me().projectId
-        && request.resource.data.status == 'menunggu'
-        && request.resource.data.type in ['izin', 'sakit', 'darurat'];
-      // Hanya mandor/admin proyek yang memutuskan, dan tidak untuk pengajuannya sendiri.
-      allow update: if isManagerOf(resource.data.projectId)
-        && resource.data.uid != request.auth.uid
-        && resource.data.status == 'menunggu'
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'reviewedBy', 'reviewedByName', 'reviewedAt'])
-        && request.resource.data.status in ['disetujui', 'ditolak'];
-      allow delete: if false;
+        && code.matches('^[A-HJ-KMNP-Z2-9]{8}$')
+        && isAdmin(request.resource.data.companyId)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.get('usedBy', null) == null
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt < request.time + duration.value(31, 'd')
+        && ((request.resource.data.type == 'employee'
+             && exists(employeeDoc(request.resource.data.companyId, request.resource.data.employeeId)))
+            || (request.resource.data.type == 'admin' && isOwner(request.resource.data.companyId)));
+      allow delete: if signedIn() && isAdmin(resource.data.companyId);
+      // Penukaran: sekali pakai, belum kedaluwarsa, dan dalam batch yang sama dengan tautannya.
+      allow update: if signedIn()
+        && resource.data.get('usedBy', null) == null
+        && resource.data.expiresAt > request.time
+        && changed().hasOnly(['usedBy', 'usedAt'])
+        && request.resource.data.usedBy == request.auth.uid
+        && ((resource.data.type == 'employee'
+             && getAfter(employeeDoc(resource.data.companyId, resource.data.employeeId)).data.get('linkedVia', null) == code
+             && getAfter(employeeDoc(resource.data.companyId, resource.data.employeeId)).data.get('uid', null) == request.auth.uid)
+            || (resource.data.type == 'admin'
+                && getAfter(adminDoc(resource.data.companyId, request.auth.uid)).data.get('invite', null) == code));
+    }
+
+    // ------------------------------------------------------------------ perusahaan
+
+    // Admin menemukan perusahaannya lewat collection group query admins (where uid == saya).
+    match /{path=**}/admins/{adminUid} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    match /companies/{cid} {
+      allow get: if isAdmin(cid) || isEmployeeOf(cid);
+      allow list, delete: if false;
+      allow create: if signedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && isText(request.resource.data.name, 120) && request.resource.data.name.size() > 0
+        && getAfter(adminDoc(cid, request.auth.uid)).data.role == 'owner';
+      allow update: if isAdmin(cid)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && isText(request.resource.data.name, 120) && request.resource.data.name.size() > 0
+        && request.resource.data.get('overtimeThreshold', 30) is int;
+
+      match /admins/{adminUid} {
+        allow read: if isAdmin(cid);
+        allow create: if signedIn() && adminUid == request.auth.uid
+          && request.resource.data.uid == adminUid
+          && (
+            // pembuat perusahaan menjadi owner
+            (request.resource.data.role == 'owner'
+              && !exists(companyDoc(cid))
+              && getAfter(companyDoc(cid)).data.createdBy == request.auth.uid)
+            // admin baru lewat undangan admin
+            || (request.resource.data.role == 'admin'
+              && request.resource.data.invite is string
+              && get(inviteDoc(request.resource.data.invite)).data.type == 'admin'
+              && get(inviteDoc(request.resource.data.invite)).data.companyId == cid
+              && get(inviteDoc(request.resource.data.invite)).data.get('usedBy', null) == null
+              && get(inviteDoc(request.resource.data.invite)).data.expiresAt > request.time
+              && getAfter(inviteDoc(request.resource.data.invite)).data.usedBy == request.auth.uid)
+          );
+        // Admin boleh memperbarui nama/emailnya sendiri.
+        allow update: if signedIn() && adminUid == request.auth.uid && changed().hasOnly(['name', 'email']);
+        // Owner mengeluarkan admin; admin boleh keluar sendiri. Owner tidak bisa dihapus.
+        allow delete: if resource.data.role != 'owner' && (isOwner(cid) || adminUid == request.auth.uid);
+      }
+
+      match /projects/{pid} {
+        allow read: if isAdmin(cid) || isEmployeeOf(cid);
+        allow create, update: if isAdmin(cid)
+          && isText(request.resource.data.name, 120) && request.resource.data.name.size() > 0
+          && request.resource.data.type in ['proyek', 'kantor']
+          && request.resource.data.status in ['aktif', 'selesai']
+          && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+          && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+          && request.resource.data.radius is int && request.resource.data.radius >= 20 && request.resource.data.radius <= 1000;
+        allow delete: if isAdmin(cid);
+      }
+
+      match /employees/{eid} {
+        function validEmployee(d) {
+          return isText(d.name, 100) && d.name.size() > 0
+            && d.policy in ['onsite', 'flexible', 'none']
+            && d.status in ['aktif', 'nonaktif']
+            && isTime(d.scheduleStart) && isTime(d.scheduleEnd)
+            && d.projectIds is list && d.projectIds.size() <= 50
+            && d.workDays is list
+            && d.get('isMandor', false) is bool
+            && (d.get('supervisorId', null) == null || (d.supervisorId is string && d.supervisorId != eid));
+        }
+
+        allow get, list: if isAdmin(cid)
+          || (signedIn() && resource.data.get('uid', null) == request.auth.uid)
+          || (isEmployeeOf(cid) && resource.data.get('supervisorId', null) == myEid(cid));
+
+        allow create: if isAdmin(cid) && validEmployee(request.resource.data)
+          && request.resource.data.get('uid', null) == null
+          && request.resource.data.get('deviceId', null) == null
+          && request.resource.data.get('faceRegistered', false) == false;
+
+        // Hanya karyawan tanpa akun tertaut yang boleh dihapus; selebihnya dinonaktifkan.
+        allow delete: if isAdmin(cid) && resource.data.get('uid', null) == null;
+
+        allow update: if
+          // Admin: semua data kepegawaian. Tautan akun, perangkat dan wajah hanya bisa DILEPAS/DIRESET.
+          (isAdmin(cid) && validEmployee(request.resource.data)
+            && (!('uid' in changed()) || request.resource.data.uid == null)
+            && (!('linkedVia' in changed()) || request.resource.data.linkedVia == null)
+            && (!('deviceId' in changed()) || request.resource.data.deviceId == null)
+            && (!('faceRegistered' in changed()) || request.resource.data.faceRegistered == false))
+
+          // Penautan akun lewat kode undangan (batch bersama invites/{code} dan users/{uid}).
+          || (signedIn()
+            && resource.data.get('uid', null) == null
+            && resource.data.status == 'aktif'
+            && request.resource.data.uid == request.auth.uid
+            && changed().hasOnly(['uid', 'linkedEmail', 'linkedAt', 'linkedVia', 'deviceId', 'deviceBoundAt',
+                                   'faceRegistered', 'faceRegisteredAt', 'updatedAt'])
+            && request.resource.data.linkedVia is string
+            && get(inviteDoc(request.resource.data.linkedVia)).data.type == 'employee'
+            && get(inviteDoc(request.resource.data.linkedVia)).data.companyId == cid
+            && get(inviteDoc(request.resource.data.linkedVia)).data.employeeId == eid
+            && get(inviteDoc(request.resource.data.linkedVia)).data.get('usedBy', null) == null
+            && get(inviteDoc(request.resource.data.linkedVia)).data.expiresAt > request.time
+            && getAfter(inviteDoc(request.resource.data.linkedVia)).data.usedBy == request.auth.uid
+            && get(userDoc(request.auth.uid)).data.get('employment', null) == null)
+
+          // Karyawan tertaut: mengikat perangkat SEKALI dan menandai wajah terdaftar.
+          || (signedIn()
+            && resource.data.get('uid', null) == request.auth.uid
+            && changed().hasOnly(['deviceId', 'deviceBoundAt', 'faceRegistered', 'faceRegisteredAt'])
+            && (!('deviceId' in changed()) || (resource.data.get('deviceId', null) == null && request.resource.data.deviceId is string))
+            && (!('faceRegistered' in changed()) || request.resource.data.faceRegistered == true));
+      }
+
+      // Kejadian presensi: tidak pernah diubah. ID dibuat di perangkat agar kirim ulang aman.
+      match /attendance/{evId} {
+        function validEvent(d) {
+          return d.kind in ['masuk', 'pindah', 'pulang']
+            && isDateKey(d.date) && d.month == d.date[0:7]
+            && d.time is timestamp
+            && d.lat is number && d.lng is number
+            && (d.get('projectId', null) == null || d.projectId is string);
+        }
+
+        allow get, list: if isAdmin(cid)
+          || (signedIn() && resource.data.uid == request.auth.uid)
+          || isSupervisorOf(cid, resource.data.employeeId);
+
+        allow create: if validEvent(request.resource.data) && (
+          // karyawan mencatat sendiri dari perangkat yang terikat
+          (isActiveEmployeeOf(cid)
+            && request.resource.data.employeeId == myEid(cid)
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.source in ['normal', 'offline']
+            && request.resource.data.deviceId == employee(cid, myEid(cid)).get('deviceId', '')
+            && request.resource.data.deviceId != ''
+            && request.resource.data.time <= request.time + duration.value(10, 'm')
+            && request.resource.data.time >= request.time - duration.value(14, 'd')
+            && (request.resource.data.get('projectId', null) == null
+                || request.resource.data.projectId in employee(cid, myEid(cid)).projectIds))
+          // atasan / admin menyetujui absen darurat: satu kejadian per pengajuan (ID = ID pengajuan)
+          || (request.resource.data.source == 'darurat'
+            && evId == request.resource.data.requestId
+            && getAfter(requestDoc(cid, evId)).data.type == 'darurat'
+            && getAfter(requestDoc(cid, evId)).data.status == 'disetujui'
+            && getAfter(requestDoc(cid, evId)).data.employeeId == request.resource.data.employeeId
+            && getAfter(requestDoc(cid, evId)).data.uid == request.resource.data.uid
+            && (isAdmin(cid) || isSupervisorOf(cid, request.resource.data.employeeId)))
+          // koreksi manual oleh admin
+          || (isAdmin(cid) && request.resource.data.source == 'manual')
+        );
+        allow update: if false;
+        allow delete: if isAdmin(cid);
+      }
+
+      match /requests/{rid} {
+        allow get, list: if isAdmin(cid)
+          || (signedIn() && resource.data.uid == request.auth.uid)
+          || (isEmployeeOf(cid) && resource.data.get('approverId', null) == myEid(cid));
+
+        allow create: if isActiveEmployeeOf(cid)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.employeeId == myEid(cid)
+          && request.resource.data.type in ['izin', 'sakit', 'darurat', 'lembur']
+          && request.resource.data.status == 'menunggu'
+          && request.resource.data.get('approverId', null) == employee(cid, myEid(cid)).get('supervisorId', null)
+          && request.resource.data.get('reviewedBy', null) == null
+          && isText(request.resource.data.reason, 600);
+
+        allow update: if signedIn() && changed().hasOnly(['status', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'reviewNote']) && (
+          // atasan memutuskan pengajuan bawahannya (bukan miliknya sendiri)
+          (resource.data.status == 'menunggu'
+            && isEmployeeOf(cid)
+            && resource.data.get('approverId', null) == myEid(cid)
+            && resource.data.employeeId != myEid(cid)
+            && request.resource.data.status in ['disetujui', 'ditolak']
+            && request.resource.data.reviewedBy == request.auth.uid)
+          // admin: memutuskan, mengubah keputusan, atau membatalkan
+          || (isAdmin(cid)
+            && request.resource.data.status in ['disetujui', 'ditolak', 'dibatalkan']
+            && request.resource.data.reviewedBy == request.auth.uid)
+          // karyawan membatalkan pengajuannya yang masih menunggu
+          || (resource.data.uid == request.auth.uid
+            && resource.data.status == 'menunggu'
+            && request.resource.data.status == 'dibatalkan'
+            && changed().hasOnly(['status', 'reviewedAt']))
+        );
+        allow delete: if false;
+      }
+
+      // Lampiran foto pengajuan, dipisah agar daftar pengajuan tetap ringan.
+      match /requestPhotos/{rid} {
+        allow get: if isAdmin(cid)
+          || (signedIn() && resource.data.uid == request.auth.uid)
+          || (isEmployeeOf(cid) && get(requestDoc(cid, rid)).data.get('approverId', null) == myEid(cid));
+        allow list, update, delete: if false;
+        allow create: if signedIn()
+          && request.resource.data.uid == request.auth.uid
+          && getAfter(requestDoc(cid, rid)).data.uid == request.auth.uid
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 480000;
+      }
     }
   }
 }

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../core/formatters.dart';
 import '../core/theme.dart';
 import '../data/session.dart';
+import '../models/attendance.dart';
 import '../models/models.dart';
 import '../services/face_camera.dart';
 import '../services/face_engine.dart';
@@ -17,12 +18,14 @@ import 'attendance_success_screen.dart';
 
 enum _Phase { detecting, matching, verified, failed }
 
-/// "Scan Wajah" — liveness + pencocokan wajah sebelum presensi.
+/// "Scan Wajah" — liveness + pencocokan wajah sebelum presensi (masuk, pindah lokasi, pulang).
 /// [verifyOnly] dipakai untuk Absen Darurat: layar mengembalikan `true` bila wajah terverifikasi.
 class FaceScanScreen extends StatefulWidget {
-  final AttendanceKind kind;
+  final AttendanceAction action;
   final bool verifyOnly;
-  const FaceScanScreen({super.key, required this.kind, this.verifyOnly = false});
+  const FaceScanScreen({super.key, required this.action, this.verifyOnly = false});
+
+  AttendanceKind get kind => action.kind;
 
   @override
   State<FaceScanScreen> createState() => _FaceScanScreenState();
@@ -59,7 +62,7 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
 
   Future<void> _start() async {
     final s = context.read<Session>();
-    if (!s.isDemo) _enrolled = await FaceStore.load(s.user!.uid);
+    if (!s.isDemo) _enrolled = await FaceStore.load(s.person!.uid);
     final err = await _cam.init();
     if (!mounted) return;
     if (err != null) {
@@ -190,20 +193,30 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
         showSnack(context, 'Lokasi palsu terdeteksi. Matikan aplikasi pengubah lokasi.');
         return;
       }
-      final d = s.distanceTo(pos.latitude, pos.longitude) ?? double.infinity;
-      if (d > (s.project?.radius ?? 0)) {
-        showSnack(context, 'Anda di luar radius proyek (${Fmt.meters(d)}). Gunakan Absen Darurat.');
+      // Periksa ulang lokasi dengan posisi terbaru.
+      final onsite = s.employee?.policy == AttendancePolicy.onsite;
+      final here = s.projectHere(pos.latitude, pos.longitude);
+      if (onsite && here == null) {
+        final near = s.nearestProject(pos.latitude, pos.longitude);
+        final d = near == null ? null : s.distanceTo(near, pos.latitude, pos.longitude);
+        showSnack(context, 'Anda di luar radius lokasi kerja${d == null ? '' : ' (${Fmt.meters(d)})'}. Gunakan Absen Darurat.');
         return;
       }
+      final current = s.currentShift?.currentVisit?.projectId;
+      if (widget.kind == AttendanceKind.pindah && (here == null || here.id == current)) {
+        showSnack(context, 'Anda masih di lokasi yang sama. Pindah lokasi dicatat saat tiba di lokasi lain.');
+        return;
+      }
+      final project = widget.kind == AttendanceKind.pulang ? (here ?? s.projectById(current)) : here;
       if (widget.kind == AttendanceKind.pulang) {
-        final end = Fmt.minutesOf(s.user!.scheduleEnd);
-        final now = DateTime.now();
-        if (now.hour * 60 + now.minute < end) {
+        final shift = s.currentShift;
+        final (early, _) = shift == null ? (0, 0) : earlyAndOvertime(DateTime.now(), shift.date, s.employee!);
+        if (early > 0) {
           final go = await showDialog<bool>(
             context: context,
             builder: (c) => AlertDialog(
               title: const Text('Belum jam pulang'),
-              content: Text('Jadwal pulang ${Fmt.hhmm(s.user!.scheduleEnd)} WIB. Tetap catat Absen Pulang sekarang?'),
+              content: Text('Jadwal pulang ${Fmt.hhmm(s.employee!.scheduleEnd)} WIB. Tetap catat Absen Pulang sekarang?'),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
                 TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tetap pulang')),
@@ -213,11 +226,9 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
           if (go != true || !mounted) return;
         }
       }
-      final result = await s.recordAttendance(widget.kind, pos);
+      final result = await s.recordAttendance(widget.kind, project, pos);
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute(
-        builder: (_) => AttendanceSuccessScreen(kind: widget.kind, mark: result.mark, offline: result.offline),
-      ));
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => AttendanceSuccessScreen(result: result)));
     } catch (_) {
       if (mounted) showSnack(context, 'Gagal mencatat kehadiran. Coba lagi.');
     } finally {
@@ -228,9 +239,12 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
-    final p = s.project;
-    final d = s.distance;
+    final flexible = s.employee?.policy == AttendancePolicy.flexible;
+    final here = s.projectHere();
+    final p = widget.verifyOnly ? s.nearestProject() : (here ?? widget.action.project ?? s.nearestProject());
+    final d = p == null ? null : s.distanceTo(p);
     final pos = s.position;
+    final inRadius = here != null;
 
     final step = _steps[_stepIndex];
     final String instruction = switch (_phase) {
@@ -240,13 +254,14 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
       _Phase.detecting => _hint ?? step.instruction,
     };
 
-    final locOk = widget.verifyOnly || s.inRadius;
+    final locOk = widget.verifyOnly || flexible || inRadius;
     final canConfirm = _phase == _Phase.verified && locOk && !_submitting;
+    final title = widget.verifyOnly ? widget.kind.label : widget.action.label;
 
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
-          ScreenHeader(title: 'Scan Wajah', subtitle: '${widget.kind.label} · ${Fmt.date(DateTime.now())}'),
+          ScreenHeader(title: 'Scan Wajah', subtitle: '$title · ${Fmt.date(DateTime.now())}'),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
@@ -265,12 +280,14 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
                 ),
                 const SizedBox(height: 14),
                 Row(children: [
-                  if (pos == null || p == null)
+                  if (pos == null)
                     const Pill('Mencari lokasi…', tone: Tone.neutral, icon: Icons.gps_not_fixed_rounded)
-                  else if (s.inRadius)
-                    Pill('Dalam radius · ${Fmt.meters(d!)}', tone: Tone.success, icon: Icons.check_circle_outline_rounded)
+                  else if (flexible && !inRadius)
+                    const Pill('Presensi fleksibel', tone: Tone.info, icon: Icons.public_rounded)
+                  else if (inRadius)
+                    Pill('Dalam radius${d == null ? '' : ' · ${Fmt.meters(d)}'}', tone: Tone.success, icon: Icons.check_circle_outline_rounded)
                   else
-                    Pill('Di luar radius · ${Fmt.meters(d!)}', tone: Tone.warning, icon: Icons.warning_amber_rounded),
+                    Pill('Di luar radius${d == null ? '' : ' · ${Fmt.meters(d)}'}', tone: Tone.warning, icon: Icons.warning_amber_rounded),
                   const Spacer(),
                   if (pos != null) Text('GPS ±${pos.accuracy.round()} m', style: T.small),
                 ]),
@@ -278,7 +295,7 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
                 if (p != null) Text('${p.name} · Radius ${p.radius} m', style: T.small),
                 if (_phase == _Phase.verified && !locOk) ...[
                   const SizedBox(height: 12),
-                  const InfoBanner('Wajah terverifikasi, tetapi Anda di luar radius proyek. Mendekatlah ke area proyek atau gunakan Absen Darurat.',
+                  const InfoBanner('Wajah terverifikasi, tetapi Anda di luar radius lokasi kerja. Mendekatlah ke lokasi atau gunakan Absen Darurat.',
                       tone: Tone.warning, icon: Icons.location_searching_rounded),
                 ],
                 if (_phase == _Phase.failed) ...[

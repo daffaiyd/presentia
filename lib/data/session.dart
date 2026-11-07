@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/formatters.dart';
+import '../models/attendance.dart';
 import '../models/models.dart';
 import '../services/device_id_service.dart';
 import '../services/face_store.dart';
@@ -17,14 +17,30 @@ import 'demo_repository.dart';
 import 'firebase_repository.dart';
 import 'repository.dart';
 
-enum AppStage { loading, loggedOut, needsFace, ready }
+enum AppStage { loading, signedOut, needsInvite, blocked, needsFace, ready }
 
 enum LocState { checking, serviceOff, denied, deniedForever, ok }
 
 class AttendanceResult {
-  final AttendanceMark mark;
+  final AttendanceEvent event;
   final bool offline;
-  AttendanceResult(this.mark, this.offline);
+
+  /// Menit lembur bila melebihi batas perusahaan (untuk ditawarkan sebagai pengajuan lembur).
+  final int overtimeToOffer;
+  AttendanceResult(this.event, this.offline, {this.overtimeToOffer = 0});
+}
+
+/// Aksi presensi berikutnya untuk tombol di Beranda.
+class AttendanceAction {
+  final AttendanceKind kind;
+  final Project? project;
+  const AttendanceAction(this.kind, this.project);
+
+  String get label => switch (kind) {
+        AttendanceKind.masuk => 'Absen Masuk',
+        AttendanceKind.pindah => 'Pindah ke ${project?.name ?? 'lokasi lain'}',
+        AttendanceKind.pulang => 'Absen Pulang',
+      };
 }
 
 class Session extends ChangeNotifier {
@@ -34,14 +50,23 @@ class Session extends ChangeNotifier {
 
   AppStage stage = AppStage.loading;
   Repository? repo;
-  UserProfile? user;
+  Person? person;
+  Company? company;
+  Employee? employee;
   String deviceId = '';
-  String? startupMessage;
 
-  Project? _project;
-  AttendanceDay? _todayRemote;
+  /// Pesan untuk layar masuk / kode undangan (mis. "akun dilepas dari perusahaan").
+  String? notice;
+
+  /// Alasan aplikasi tidak bisa dipakai (stage == blocked).
+  String? blockedReason;
+
+  List<Project> _projects = [];
+  List<AttendanceEvent> _recent = [];
   List<LeaveRequest> myRequests = [];
-  List<OfflineRecord> pending = [];
+  List<AttendanceEvent> pending = [];
+  List<LeaveRequest> approvals = [];
+  List<Employee> team = [];
 
   Position? position;
   LocState locState = LocState.checking;
@@ -49,237 +74,422 @@ class Session extends ChangeNotifier {
   bool syncing = false;
 
   String _todayKey = Fmt.dateKey(DateTime.now());
-
-  StreamSubscription? _projectSub, _todaySub, _reqSub, _posSub, _connSub;
+  StreamSubscription? _empSub, _projSub, _recentSub, _reqSub, _apprSub, _teamSub, _posSub, _connSub;
   Timer? _clock;
 
   bool get isDemo => repo?.isDemo ?? false;
   String get todayKey => _todayKey;
+  String get cid => person?.employment?.companyId ?? '';
+  EmploymentRef? get ref => person?.employment;
+  bool get isSupervisor => team.isNotEmpty || approvals.isNotEmpty;
 
-  // ---------- Proyek & geofence ----------
+  /// Mandor yang mengelola kru harian; ditandai admin di panel. Hanya mereka yang melihat Kru Saya.
+  bool get isMandor => employee?.isMandor == true && employee!.isActive;
 
-  /// Untuk akun demo, titik geofence selalu berada di lokasi akun saat ini.
-  Project? get project {
-    final p = _project;
-    if (p == null) return null;
+  /// Proyek untuk lembar kru hari ini: lokasi presensi yang sedang berjalan, lalu lokasi terdekat.
+  Project? get crewProject {
+    final current = projectById(currentShift?.currentVisit?.projectId);
+    if (current != null) return current;
+    final here = projectHere();
+    if (here != null) return here;
+    return myProjects.length == 1 ? myProjects.first : nearestProject();
+  }
+  int get pendingApprovals => approvals.where((r) => r.status == RequestStatus.menunggu).length;
+  bool get attendanceRequired => employee?.policy != AttendancePolicy.none;
+
+  // ---------- lokasi & proyek
+
+  /// Proyek aktif yang ditugaskan. Untuk akun demo, titiknya selalu di lokasi akun.
+  List<Project> get myProjects {
+    final e = employee;
+    if (e == null) return const [];
+    final list = _projects.where((p) => p.isActive && e.projectIds.contains(p.id)).toList();
     if (isDemo) {
       final pos = position;
-      return pos == null ? null : p.copyWith(lat: pos.latitude, lng: pos.longitude);
+      return pos == null ? const [] : list.map((p) => p.copyWith(lat: pos.latitude, lng: pos.longitude)).toList();
     }
-    return p;
+    return list;
   }
 
-  double? distanceTo(double lat, double lng) {
-    final p = project;
-    if (p == null) return null;
-    return Geolocator.distanceBetween(p.lat, p.lng, lat, lng);
-  }
-
-  double? get distance {
-    final pos = position;
-    if (pos == null) return null;
-    return distanceTo(pos.latitude, pos.longitude);
-  }
-
-  bool get inRadius {
-    final d = distance, p = project;
-    if (d == null || p == null) return false;
-    return d <= p.radius;
-  }
-
-  // ---------- Kehadiran hari ini ----------
-
-  AttendanceDay? get today {
-    final u = user;
-    if (u == null) return null;
-    var d = _todayRemote ?? AttendanceDay(uid: u.uid, projectId: u.projectId, date: _todayKey);
-    for (final r in pending.where((r) => r.date == _todayKey)) {
-      d = d.merge(r.kind, r.mark);
+  Project? projectById(String? id) {
+    for (final p in myProjects) {
+      if (p.id == id) return p;
     }
-    if (d.checkIn == null && d.checkOut == null) return null;
-    return d;
+    for (final p in _projects) {
+      if (p.id == id) return p;
+    }
+    return null;
   }
 
-  AttendanceKind? get nextKind {
-    final t = today;
-    if (t?.checkIn == null) return AttendanceKind.masuk;
-    if (t?.checkOut == null) return AttendanceKind.pulang;
+  double? distanceTo(Project p, [double? lat, double? lng]) {
+    final la = lat ?? position?.latitude, ln = lng ?? position?.longitude;
+    if (la == null || ln == null) return null;
+    return Geolocator.distanceBetween(p.lat, p.lng, la, ln);
+  }
+
+  /// Proyek yang radiusnya mencakup posisi saat ini (yang terdekat bila lebih dari satu).
+  Project? projectHere([double? lat, double? lng]) {
+    Project? best;
+    double bestD = double.infinity;
+    for (final p in myProjects) {
+      final d = distanceTo(p, lat, lng);
+      if (d != null && d <= p.radius && d < bestD) {
+        best = p;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  Project? nearestProject([double? lat, double? lng]) {
+    Project? best;
+    double bestD = double.infinity;
+    for (final p in myProjects) {
+      final d = distanceTo(p, lat, lng);
+      if (d != null && d < bestD) {
+        best = p;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /// Proyek yang ditampilkan di Beranda: lokasi kunjungan berjalan, lokasi saat ini, atau yang terdekat.
+  Project? get focusProject => projectById(currentShift?.currentVisit?.projectId) ?? projectHere() ?? nearestProject() ?? (myProjects.isEmpty ? null : myProjects.first);
+
+  // ---------- presensi
+
+  List<AttendanceEvent> get events {
+    final ids = _recent.map((e) => e.id).toSet();
+    return [..._recent, ...pending.where((e) => !ids.contains(e.id))];
+  }
+
+  Shift? get currentShift => openShift(events, DateTime.now());
+  Shift? get todayShift => currentShift ?? shiftOn(events, _todayKey);
+
+  LeaveRequest? get leaveToday {
+    final now = DateTime.now();
+    for (final r in myRequests) {
+      if ((r.type == RequestType.izin || r.type == RequestType.sakit) && r.status == RequestStatus.disetujui && r.coversDay(now)) return r;
+    }
     return null;
   }
 
   LeaveRequest? get pendingEmergencyToday {
     final now = DateTime.now();
+    final open = currentShift != null;
     for (final r in myRequests) {
-      if (r.type == RequestType.darurat && r.status == RequestStatus.menunggu && Fmt.sameDay(r.createdAt, now) && r.attendanceKind == nextKind) {
-        return r;
-      }
+      if (r.type != RequestType.darurat || r.status != RequestStatus.menunggu) continue;
+      if (!Fmt.sameDay(r.eventTime ?? r.createdAt, now)) continue;
+      if ((r.attendanceKind == AttendanceKind.masuk) != open) return r;
     }
     return null;
   }
 
-  LeaveRequest? get leaveToday {
-    final now = DateTime.now();
-    for (final r in myRequests) {
-      if (r.type != RequestType.darurat && r.status == RequestStatus.disetujui && r.coversDay(now)) return r;
-    }
+  bool isPendingOffline(String id) => pending.any((e) => e.id == id);
+
+  /// Alasan tombol presensi tidak dapat dipakai saat ini (null = boleh).
+  String? get blockReason {
+    final e = employee;
+    if (e == null) return 'Memuat data karyawan…';
+    if (e.policy == AttendancePolicy.none) return 'Presensi tidak diwajibkan untuk Anda.';
+    if (leaveToday != null) return 'Anda tercatat ${leaveToday!.title.toLowerCase()} hari ini.';
+    final shift = currentShift;
+    if (shift == null && todayShift != null && !todayShift!.isOpen) return 'Presensi hari ini sudah lengkap.';
+    if (pendingEmergencyToday != null) return 'Absen Darurat Anda sedang ditinjau atasan.';
+    if (e.policy == AttendancePolicy.onsite && myProjects.isEmpty) return 'Anda belum ditugaskan ke proyek mana pun. Hubungi admin.';
+    if (locState != LocState.ok) return 'Aktifkan izin lokasi untuk melakukan presensi.';
+    if (position == null) return 'Sedang mencari lokasi Anda…';
+    if (e.policy == AttendancePolicy.onsite && projectHere() == null) return 'Anda di luar radius lokasi kerja. Gunakan Absen Darurat bila ada kendala.';
     return null;
   }
 
-  bool isPendingOffline(String date, AttendanceKind kind) => pending.any((r) => r.date == date && r.kind == kind);
+  /// Aksi utama berikutnya (null bila presensi tidak bisa dilakukan sekarang).
+  AttendanceAction? get nextAction {
+    if (blockReason != null) return null;
+    final here = projectHere();
+    final shift = currentShift;
+    if (shift == null) return AttendanceAction(AttendanceKind.masuk, here ?? nearestProject());
+    final current = shift.currentVisit?.projectId;
+    if (here != null && here.id != current) return AttendanceAction(AttendanceKind.pindah, here);
+    return AttendanceAction(AttendanceKind.pulang, projectById(current) ?? here);
+  }
 
-  // ---------- Siklus hidup ----------
+  /// Aksi kedua (pulang) saat aksi utama adalah pindah lokasi.
+  AttendanceAction? get secondaryAction {
+    final a = nextAction;
+    if (a == null || a.kind != AttendanceKind.pindah) return null;
+    return AttendanceAction(AttendanceKind.pulang, a.project);
+  }
+
+  /// Jenis presensi untuk Absen Darurat (di luar radius).
+  AttendanceKind get emergencyKind => currentShift == null ? AttendanceKind.masuk : AttendanceKind.pulang;
+
+  // ---------- siklus hidup
 
   Future<void> start() async {
     deviceId = await DeviceIdService.get();
     try {
       if (await DemoRepository.hasSession()) {
         final r = DemoRepository();
-        final u = await r.restore(deviceId);
-        if (u != null) {
+        final p = await r.currentPerson();
+        if (p != null) {
           repo = r;
-          user = u;
-          await _enterApp();
+          person = p;
+          await _resolve();
           return;
         }
       }
       if (firebaseReady && FirebaseAuth.instance.currentUser != null) {
         final r = FirebaseRepository();
-        UserProfile? u;
+        Person? p;
         try {
-          u = await r.restore(deviceId).timeout(const Duration(seconds: 12));
+          p = await r.currentPerson().timeout(const Duration(seconds: 12));
+          if (p != null) await _cachePerson(p);
         } catch (_) {
-          u = await _cachedProfile(FirebaseAuth.instance.currentUser!.uid);
+          p = await _cachedPerson(FirebaseAuth.instance.currentUser!.uid);
         }
-        if (u != null) {
+        if (p != null) {
           repo = r;
-          user = u;
-          if (!await FaceStore.has(u.uid)) {
-            if (u.faceRegistered) {
-              startupMessage = 'Data wajah tidak ditemukan di perangkat ini. Hubungi admin proyek untuk pendaftaran ulang wajah.';
-              await r.signOut();
-              repo = null;
-              user = null;
-            } else {
-              stage = AppStage.needsFace;
-              notifyListeners();
-              return;
-            }
-          } else {
-            await _enterApp();
-            return;
-          }
+          person = p;
+          await _resolve();
+          return;
         }
       }
     } catch (e) {
-      debugPrint('restore error: $e');
+      debugPrint('start error: $e');
     }
-    stage = AppStage.loggedOut;
-    notifyListeners();
+    _setStage(AppStage.signedOut);
   }
 
-  /// Login. Mengembalikan stage berikutnya.
-  Future<AppStage> login(String identifier, String password) async {
-    final demo = DemoAccounts.matches(identifier);
-    if (!demo && !firebaseReady) {
-      throw AuthFailure('Server presensi belum dikonfigurasi. Hubungi admin proyek.');
-    }
+  Future<void> signInEmail(String email, String password) async {
+    final demo = DemoAccounts.matches(email);
+    if (!demo && !firebaseReady) throw AuthFailure('Server presensi belum dikonfigurasi.');
     final r = demo ? DemoRepository() : FirebaseRepository();
-    final u = await r.signIn(identifier, password, deviceId);
-    if (!demo && !await FaceStore.has(u.uid)) {
-      if (u.faceRegistered) {
-        await r.signOut();
-        throw AuthFailure('Data wajah tidak ditemukan di perangkat ini. Hubungi admin proyek untuk pendaftaran ulang wajah.');
-      }
-      repo = r;
-      user = u;
-      await _cacheProfile(u);
-      stage = AppStage.needsFace;
-      notifyListeners();
-      return stage;
-    }
+    final p = await r.signInEmail(email.trim(), password);
+    await _enter(r, p);
+  }
+
+  Future<void> register(String name, String email, String password) async {
+    if (!firebaseReady) throw AuthFailure('Server presensi belum dikonfigurasi.');
+    final r = FirebaseRepository();
+    await _enter(r, await r.registerEmail(name, email.trim(), password));
+  }
+
+  Future<void> signInGoogle() async {
+    if (!firebaseReady) throw AuthFailure('Server presensi belum dikonfigurasi.');
+    final r = FirebaseRepository();
+    await _enter(r, await r.signInGoogle());
+  }
+
+  Future<void> sendPasswordReset(String email) => FirebaseRepository().sendPasswordReset(email.trim());
+
+  Future<void> _enter(Repository r, Person p) async {
     repo = r;
-    user = u;
-    if (!demo) await _cacheProfile(u);
-    await _enterApp();
-    return stage;
+    person = p;
+    notice = null;
+    if (!r.isDemo) await _cachePerson(p);
+    await _resolve();
+  }
+
+  Future<InvitePreview> checkInvite(String code) => repo!.checkInvite(code);
+
+  Future<void> redeemInvite(InvitePreview invite) async {
+    person = await repo!.redeemInvite(person!, invite, deviceId);
+    await _cachePerson(person!);
+    notice = null;
+    await _resolve();
+  }
+
+  /// Menentukan tahap aplikasi dari akun dan data kepegawaiannya.
+  Future<void> _resolve() async {
+    _stopStreams();
+    final p = person!;
+    final r = repo!;
+    final ref = p.employment;
+    if (ref == null) {
+      employee = null;
+      company = null;
+      return _setStage(AppStage.needsInvite);
+    }
+    Employee? e;
+    try {
+      e = await r.getEmployee(ref);
+      if (e != null && !r.isDemo) await _cacheEmployee(e);
+      company = await r.getCompany(ref.companyId);
+      if (company != null && !r.isDemo) await _cacheCompany(company!);
+    } catch (_) {
+      // Offline: pakai salinan terakhir di perangkat.
+      e = await _cachedEmployee(p.uid);
+      company = await _cachedCompany(ref.companyId);
+    }
+    if (e == null || e.uid != p.uid) return _unlinked(ref.companyName);
+    employee = e;
+    if (!await _checkEmployee(e)) return;
+    _projects = await _cachedProjects(ref.companyId);
+    pending = await _loadPending(p.uid);
+    _setStage(AppStage.ready);
+    _startStreams();
+  }
+
+  /// Memeriksa status, ikatan perangkat dan data wajah. Mengatur stage bila tidak boleh lanjut.
+  Future<bool> _checkEmployee(Employee e) async {
+    final r = repo!;
+    if (!e.isActive) {
+      _block('Data karyawan Anda di ${company?.name ?? 'perusahaan'} dinonaktifkan. Hubungi admin perusahaan.');
+      return false;
+    }
+    if (r.isDemo) return true;
+    if (e.deviceId == null || e.deviceId!.isEmpty) {
+      try {
+        await r.bindDevice(ref!, deviceId);
+        employee = Employee.fromMap(e.id, e.companyId, {...e.toMap(), 'deviceId': deviceId});
+      } catch (_) {
+        _block('Perangkat belum bisa diikat. Periksa koneksi internet lalu buka ulang aplikasi.');
+        return false;
+      }
+    } else if (e.deviceId != deviceId) {
+      _block('Akun ini terikat dengan perangkat lain. Hubungi admin perusahaan untuk mereset perangkat.');
+      return false;
+    }
+    final local = await FaceStore.has(person!.uid);
+    if (!e.faceRegistered) {
+      _setStage(AppStage.needsFace);
+      return false;
+    }
+    if (!local) {
+      _block('Data wajah tidak ditemukan di perangkat ini. Minta admin perusahaan mereset wajah Anda, lalu buka ulang aplikasi.');
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _unlinked(String companyName) async {
+    try {
+      person = await repo!.clearEmployment(person!);
+      await _cachePerson(person!);
+    } catch (_) {}
+    notice = 'Akun Anda tidak lagi tertaut ke $companyName. Masukkan kode undangan baru bila perlu.';
+    employee = null;
+    _setStage(AppStage.needsInvite);
+  }
+
+  void _block(String reason) {
+    blockedReason = reason;
+    _setStage(AppStage.blocked);
+  }
+
+  /// Muat ulang setelah masalah (mis. admin mereset perangkat/wajah).
+  Future<void> retry() async {
+    _setStage(AppStage.loading);
+    try {
+      final p = await repo!.currentPerson();
+      if (p != null) person = p;
+    } catch (_) {}
+    await _resolve();
   }
 
   Future<void> completeFaceEnrollment(List<List<double>> vectors) async {
-    final u = user!;
-    await FaceStore.save(u.uid, vectors);
+    await FaceStore.save(person!.uid, vectors);
     try {
-      await repo!.markFaceRegistered(u.uid);
+      await repo!.markFaceRegistered(ref!);
     } catch (_) {}
-    await _enterApp();
+    employee = employee == null ? null : Employee.fromMap(employee!.id, employee!.companyId, {...employee!.toMap(), 'faceRegistered': true});
+    await _resolve();
   }
 
   Future<void> logout() async {
     _stopStreams();
     await repo?.signOut();
     repo = null;
-    user = null;
-    _project = null;
-    _todayRemote = null;
+    person = null;
+    employee = null;
+    company = null;
+    _projects = [];
+    _recent = [];
     myRequests = [];
     pending = [];
-    stage = AppStage.loggedOut;
+    approvals = [];
+    team = [];
+    notice = null;
+    blockedReason = null;
+    _setStage(AppStage.signedOut);
+  }
+
+  void _setStage(AppStage s) {
+    stage = s;
     notifyListeners();
   }
 
-  Future<void> _enterApp() async {
-    final u = user!;
-    _project = await _cachedProject(u.projectId);
-    pending = await _loadPending(u.uid);
-    stage = AppStage.ready;
-    notifyListeners();
-    _startStreams();
-  }
+  // ---------- data langsung
 
   void _startStreams() {
-    final u = user!;
+    final p = person!;
     final r = repo!;
+    final ref = p.employment!;
     _stopStreams();
-    _projectSub = r.watchProject(u.projectId).listen((p) {
-      if (p != null) {
-        _project = p;
-        if (!r.isDemo) _cacheProject(p);
-        notifyListeners();
+    _empSub = r.watchEmployee(ref).listen((e) async {
+      if (e == null || e.uid != p.uid) {
+        _stopStreams();
+        return _unlinked(ref.companyName);
       }
-    }, onError: (e) => debugPrint('project stream: $e'));
-    _subscribeToday();
-    _reqSub = r.watchMyRequests(u.uid).listen((list) {
+      final old = employee;
+      employee = e;
+      if (!r.isDemo) _cacheEmployee(e);
+      // Admin menonaktifkan, mereset perangkat, atau mereset wajah saat aplikasi terbuka.
+      if (!e.isActive || (e.deviceId ?? '') != (old?.deviceId ?? '') || (old?.faceRegistered == true && !e.faceRegistered)) {
+        _stopStreams();
+        return _resolve();
+      }
+      notifyListeners();
+    }, onError: (e) => debugPrint('employee stream: $e'));
+    _projSub = r.watchProjects(ref.companyId).listen((list) {
+      _projects = list;
+      if (!r.isDemo) _cacheProjects(ref.companyId, list);
+      notifyListeners();
+    }, onError: (e) => debugPrint('projects stream: $e'));
+    _subscribeRecent();
+    _reqSub = r.watchMyRequests(ref.companyId, p.uid).listen((list) {
       myRequests = list;
       notifyListeners();
     }, onError: (e) => debugPrint('requests stream: $e'));
+    _apprSub = r.watchApprovals(ref.companyId, ref.employeeId).listen((list) {
+      approvals = list;
+      notifyListeners();
+    }, onError: (e) => debugPrint('approvals stream: $e'));
+    _teamSub = r.watchTeam(ref.companyId, ref.employeeId).listen((list) {
+      team = list;
+      notifyListeners();
+    }, onError: (e) => debugPrint('team stream: $e'));
     _startLocation();
     _startConnectivity();
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
       final k = Fmt.dateKey(DateTime.now());
       if (k != _todayKey) {
         _todayKey = k;
-        _subscribeToday();
+        _subscribeRecent();
       }
       notifyListeners();
     });
   }
 
-  void _subscribeToday() {
-    _todaySub?.cancel();
-    _todayRemote = null;
-    _todaySub = repo!.watchDay(user!.uid, _todayKey).listen((d) {
-      _todayRemote = d;
+  /// Kejadian kemarin dan hari ini (cukup untuk shift malam yang melewati tengah malam).
+  List<String> get recentDates => [Fmt.dateKey(DateTime.now().subtract(const Duration(days: 1))), _todayKey];
+
+  void _subscribeRecent() {
+    _recentSub?.cancel();
+    _recentSub = repo!.watchMyDates(cid, person!.uid, recentDates).listen((list) {
+      _recent = list;
       notifyListeners();
-    }, onError: (e) => debugPrint('today stream: $e'));
+    }, onError: (e) => debugPrint('recent stream: $e'));
   }
 
   void _stopStreams() {
-    _projectSub?.cancel();
-    _todaySub?.cancel();
-    _reqSub?.cancel();
-    _posSub?.cancel();
-    _connSub?.cancel();
+    for (final s in [_empSub, _projSub, _recentSub, _reqSub, _apprSub, _teamSub, _posSub, _connSub]) {
+      s?.cancel();
+    }
+    _empSub = _projSub = _recentSub = _reqSub = _apprSub = _teamSub = _posSub = _connSub = null;
     _clock?.cancel();
-    _projectSub = _todaySub = _reqSub = _posSub = _connSub = null;
     _clock = null;
   }
 
@@ -289,7 +499,7 @@ class Session extends ChangeNotifier {
     super.dispose();
   }
 
-  // ---------- Lokasi ----------
+  // ---------- lokasi
 
   Future<LocState> _ensurePermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) return LocState.serviceOff;
@@ -345,7 +555,7 @@ class Session extends ChangeNotifier {
     }
   }
 
-  // ---------- Koneksi & presensi offline ----------
+  // ---------- koneksi & presensi offline
 
   Future<void> _startConnectivity() async {
     final c = Connectivity();
@@ -364,55 +574,65 @@ class Session extends ChangeNotifier {
     if (online && pending.isNotEmpty) syncOffline();
   }
 
-  Future<AttendanceResult> recordAttendance(AttendanceKind kind, Position pos) async {
-    final u = user!;
-    final p = project!;
+  /// Mencatat presensi (masuk / pindah / pulang) setelah wajah terverifikasi.
+  Future<AttendanceResult> recordAttendance(AttendanceKind kind, Project? project, Position pos) async {
+    final e = employee!;
     final now = DateTime.now();
-    final dist = distanceTo(pos.latitude, pos.longitude) ?? 0;
-    final mark = AttendanceMark(
+    final shift = currentShift;
+    final date = kind == AttendanceKind.masuk || shift == null ? shiftDateFor(now, e) : shift.date;
+    final dist = project == null ? null : distanceTo(project, pos.latitude, pos.longitude);
+    var late = 0, early = 0, overtime = 0;
+    if (kind == AttendanceKind.masuk && e.worksOn(Fmt.parseDateKey(date))) late = lateMinutesFor(now, e.scheduleStart);
+    if (kind == AttendanceKind.pulang) (early, overtime) = earlyAndOvertime(now, date, e);
+    final ev = AttendanceEvent(
+      id: const Uuid().v4().replaceAll('-', ''),
+      companyId: cid,
+      employeeId: e.id,
+      uid: person!.uid,
+      date: date,
+      kind: kind,
+      projectId: project?.id,
+      projectName: project?.name ?? '',
       time: now,
       lat: pos.latitude,
       lng: pos.longitude,
       accuracy: pos.accuracy,
       distance: dist,
-      inRadius: dist <= p.radius,
-      lateMinutes: kind == AttendanceKind.masuk ? lateMinutesFor(now, u.scheduleStart) : 0,
-      earlyMinutes: kind == AttendanceKind.pulang ? earlyMinutesFor(now, u.scheduleEnd) : 0,
+      inRadius: project != null && dist != null && dist <= project.radius,
+      deviceId: deviceId,
+      lateMinutes: late,
+      earlyMinutes: early,
+      overtimeMinutes: overtime,
     );
-    final date = Fmt.dateKey(now);
-    if (repo!.isDemo) {
-      await repo!.saveMark(user: u, projectId: p.id, date: date, kind: kind, mark: mark, deviceId: deviceId);
-      return AttendanceResult(mark, false);
-    }
-    if (online) {
+    final threshold = company?.overtimeThreshold ?? 30;
+    final offer = overtime > threshold ? overtime : 0;
+    if (isDemo || online) {
       try {
-        await repo!
-            .saveMark(user: u, projectId: p.id, date: date, kind: kind, mark: mark, deviceId: deviceId)
-            .timeout(const Duration(seconds: 12));
-        return AttendanceResult(mark, false);
-      } catch (_) {}
+        await repo!.saveEvent(ev).timeout(const Duration(seconds: 12));
+        return AttendanceResult(ev, false, overtimeToOffer: offer);
+      } catch (_) {
+        if (isDemo) rethrow;
+      }
     }
-    final rec = OfflineRecord(id: const Uuid().v4(), uid: u.uid, projectId: p.id, date: date, kind: kind, mark: mark.withSource('offline'));
+    final rec = ev.withSource('offline');
     pending = [...pending, rec];
-    await _savePending(u.uid);
+    await _savePending(person!.uid);
     notifyListeners();
-    return AttendanceResult(rec.mark, true);
+    return AttendanceResult(rec, true, overtimeToOffer: offer);
   }
 
   /// Mengirim catatan presensi offline ke server. Mengembalikan jumlah yang berhasil.
   Future<int> syncOffline() async {
-    final u = user;
-    if (u == null || syncing || pending.isEmpty || isDemo) return 0;
+    final p = person;
+    if (p == null || syncing || pending.isEmpty || isDemo) return 0;
     syncing = true;
     notifyListeners();
     var done = 0;
-    for (final r in List<OfflineRecord>.from(pending)) {
+    for (final ev in List<AttendanceEvent>.from(pending)) {
       try {
-        await repo!
-            .saveMark(user: u, projectId: r.projectId, date: r.date, kind: r.kind, mark: r.mark, deviceId: deviceId)
-            .timeout(const Duration(seconds: 15));
-        pending = pending.where((e) => e.id != r.id).toList();
-        await _savePending(u.uid);
+        await repo!.saveEvent(ev).timeout(const Duration(seconds: 15));
+        pending = pending.where((x) => x.id != ev.id).toList();
+        await _savePending(p.uid);
         done++;
       } catch (_) {
         break;
@@ -423,61 +643,149 @@ class Session extends ChangeNotifier {
     return done;
   }
 
-  Future<LeaveRequest> submitRequest(LeaveRequest draft, {File? photo}) async {
-    if (!isDemo && photo != null && !online) {
-      throw AuthFailure('Butuh koneksi internet untuk mengunggah foto pendukung.');
-    }
-    return repo!.submitRequest(draft, photo: photo);
+  // ---------- pengajuan
+
+  /// Draf pengajuan dengan data karyawan dan atasan saat ini.
+  LeaveRequest draft({
+    required RequestType type,
+    String? category,
+    Project? project,
+    DateTime? startDate,
+    DateTime? endDate,
+    required String reason,
+    String? photoName,
+  }) {
+    final e = employee!;
+    final p = project ?? focusProject;
+    return LeaveRequest(
+      id: '',
+      type: type,
+      category: category,
+      employeeId: e.id,
+      uid: person!.uid,
+      employeeName: e.name,
+      employeeNo: e.employeeNo,
+      position: e.position,
+      approverId: e.supervisorId,
+      approverName: e.supervisorName,
+      projectId: p?.id,
+      projectName: p?.name ?? '',
+      startDate: startDate,
+      endDate: endDate,
+      reason: reason,
+      photoName: photoName,
+      status: RequestStatus.menunggu,
+      createdAt: DateTime.now(),
+    );
   }
 
-  Future<void> updateProjectLocation(double lat, double lng, int radius) async {
-    await repo!.updateProjectLocation(user!.projectId, lat, lng, radius, user!.name);
+  Future<LeaveRequest> submitRequest(LeaveRequest draft, {Uint8List? photo}) async {
+    if (!isDemo && photo != null && !online) throw AuthFailure('Butuh koneksi internet untuk mengirim foto pendukung.');
+    return repo!.submitRequest(cid, draft, photo: photo);
   }
 
-  // ---------- Cache lokal ----------
+  /// Absen darurat: di luar radius, ditinjau atasan. Jam pengajuan dipakai sebagai jam presensi bila disetujui.
+  Future<LeaveRequest> submitEmergency(AttendanceKind kind, String reason, Position pos) async {
+    final e = employee!;
+    final now = DateTime.now();
+    final shift = currentShift;
+    final date = kind == AttendanceKind.masuk || shift == null ? shiftDateFor(now, e) : shift.date;
+    final p = kind == AttendanceKind.masuk ? nearestProject(pos.latitude, pos.longitude) : (projectById(shift?.currentVisit?.projectId) ?? nearestProject(pos.latitude, pos.longitude));
+    var late = 0, early = 0, overtime = 0;
+    if (kind == AttendanceKind.masuk && e.worksOn(Fmt.parseDateKey(date))) late = lateMinutesFor(now, e.scheduleStart);
+    if (kind == AttendanceKind.pulang) (early, overtime) = earlyAndOvertime(now, date, e);
+    final base = draft(type: RequestType.darurat, project: p, reason: reason);
+    final m = {
+      ...base.toMap(),
+      'attendanceKind': kind.name,
+      'eventTime': now,
+      'eventDate': date,
+      'lat': pos.latitude,
+      'lng': pos.longitude,
+      'accuracy': pos.accuracy,
+      'distance': p == null ? null : distanceTo(p, pos.latitude, pos.longitude),
+      'radius': p?.radius,
+      'projectLat': p?.lat,
+      'projectLng': p?.lng,
+      'lateMinutes': late,
+      'earlyMinutes': early,
+      'overtimeMinutes': overtime,
+    };
+    return submitRequest(LeaveRequest.fromMap('', m));
+  }
 
-  static const _pendingPrefix = 'offline_queue_';
+  /// Pengajuan lembur setelah absen pulang.
+  Future<LeaveRequest> submitOvertime(AttendanceEvent pulang, String reason) {
+    final e = employee!;
+    final base = draft(type: RequestType.lembur, project: projectById(pulang.projectId), reason: reason);
+    return submitRequest(LeaveRequest.fromMap('', {
+      ...base.toMap(),
+      'date': pulang.date,
+      'overtimeMinutes': pulang.overtimeMinutes,
+      'scheduleEnd': e.scheduleEnd,
+      'checkoutTime': pulang.time,
+    }));
+  }
 
-  Future<List<OfflineRecord>> _loadPending(String uid) async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString('$_pendingPrefix$uid');
+  Future<void> cancelRequest(LeaveRequest r) => repo!.cancelRequest(cid, r);
+
+  Future<void> reviewRequest(LeaveRequest r, bool approve, {String? note}) =>
+      repo!.reviewRequest(cid, r, approve, person!, note: note);
+
+  // ---------- cache lokal
+
+  static const _pendingPrefix = 'offline_events_';
+
+  Future<List<AttendanceEvent>> _loadPending(String uid) async {
+    final raw = (await SharedPreferences.getInstance()).getString('$_pendingPrefix$uid');
     if (raw == null) return [];
     try {
-      return (jsonDecode(raw) as List).map((e) => OfflineRecord.fromJson(e as Map)).toList();
+      return (jsonDecode(raw) as List).map((e) => AttendanceEvent.fromJson(e as Map)).toList();
     } catch (_) {
       return [];
     }
   }
 
   Future<void> _savePending(String uid) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('$_pendingPrefix$uid', jsonEncode(pending.map((e) => e.toJson()).toList()));
+    await (await SharedPreferences.getInstance()).setString('$_pendingPrefix$uid', jsonEncode(pending.map((e) => e.toJson()).toList()));
   }
 
-  Future<void> _cacheProfile(UserProfile u) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('cache_profile', jsonEncode({...u.toMap(), 'uid': u.uid}));
+  Future<void> _cachePerson(Person p) async =>
+      (await SharedPreferences.getInstance()).setString('cache_person_${p.uid}', jsonEncode(p.toMap()));
+
+  Future<Person?> _cachedPerson(String uid) async {
+    final raw = (await SharedPreferences.getInstance()).getString('cache_person_$uid');
+    return raw == null ? null : Person.fromMap(uid, Map<String, dynamic>.from(jsonDecode(raw) as Map));
   }
 
-  Future<UserProfile?> _cachedProfile(String uid) async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString('cache_profile');
+  Future<void> _cacheEmployee(Employee e) async => (await SharedPreferences.getInstance())
+      .setString('cache_employee_${person?.uid}', jsonEncode({...e.toMap(), 'id': e.id, 'companyId': e.companyId}));
+
+  Future<Employee?> _cachedEmployee(String uid) async {
+    final raw = (await SharedPreferences.getInstance()).getString('cache_employee_$uid');
     if (raw == null) return null;
     final m = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-    if (m['uid'] != uid) return null;
-    final u = UserProfile.fromMap(uid, m);
-    return u.deviceId == deviceId ? u : null;
+    return Employee.fromMap(m['id'] as String, m['companyId'] as String, m);
   }
 
-  Future<void> _cacheProject(Project pr) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('cache_project_${pr.id}', jsonEncode(pr.toMap()));
+  Future<void> _cacheCompany(Company c) async => (await SharedPreferences.getInstance())
+      .setString('cache_company_${c.id}', jsonEncode({'name': c.name, 'address': c.address, 'overtimeThreshold': c.overtimeThreshold}));
+
+  Future<Company?> _cachedCompany(String id) async {
+    final raw = (await SharedPreferences.getInstance()).getString('cache_company_$id');
+    return raw == null ? null : Company.fromMap(id, Map<String, dynamic>.from(jsonDecode(raw) as Map));
   }
 
-  Future<Project?> _cachedProject(String id) async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString('cache_project_$id');
-    if (raw == null) return null;
-    return Project.fromMap(id, Map<String, dynamic>.from(jsonDecode(raw) as Map));
+  Future<void> _cacheProjects(String cid, List<Project> list) async => (await SharedPreferences.getInstance())
+      .setString('cache_projects_$cid', jsonEncode(list.map((p) => {...p.toMap(), 'id': p.id}).toList()));
+
+  Future<List<Project>> _cachedProjects(String cid) async {
+    final raw = (await SharedPreferences.getInstance()).getString('cache_projects_$cid');
+    if (raw == null) return [];
+    try {
+      return (jsonDecode(raw) as List).map((m) => Project.fromMap((m as Map)['id'] as String, Map<String, dynamic>.from(m))).toList();
+    } catch (_) {
+      return [];
+    }
   }
 }

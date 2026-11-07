@@ -6,7 +6,7 @@ class Fmt {
   ];
   static const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   static const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
-  static const daysShort = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+  static const daysShort = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']; // index 0 = Senin (weekday 1)
 
   static String two(int v) => v.toString().padLeft(2, '0');
 
@@ -50,6 +50,13 @@ class Fmt {
 
   /// "07:30" -> "07.30"
   static String hhmm(String v) => v.replaceAll(':', '.');
+
+  /// 125 -> "2 jam 5 menit"
+  static String duration(int minutes) {
+    final h = minutes ~/ 60, m = minutes % 60;
+    if (h == 0) return '$m menit';
+    return m == 0 ? '$h jam' : '$h jam $m menit';
+  }
 
   static String meters(double m) {
     if (m >= 1000) return '${(m / 1000).toStringAsFixed(1).replaceAll('.', ',')} km';

@@ -12,6 +12,7 @@ import '../widgets/project_map.dart';
 import 'face_scan_screen.dart';
 import 'request_status_screen.dart';
 
+/// Absen Darurat: di luar radius semua lokasi kerja. Wajah diverifikasi, lalu atasan meninjau.
 class EmergencyScreen extends StatefulWidget {
   final AttendanceKind kind;
   const EmergencyScreen({super.key, required this.kind});
@@ -41,7 +42,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
     final s = context.read<Session>();
 
     final verified = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => FaceScanScreen(kind: widget.kind, verifyOnly: true)),
+      MaterialPageRoute(builder: (_) => FaceScanScreen(action: AttendanceAction(widget.kind, null), verifyOnly: true)),
     );
     if (verified != true || !mounted) return;
 
@@ -50,32 +51,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
       final pos = await s.freshPosition();
       if (pos == null) throw AuthFailure('Lokasi belum ditemukan. Pastikan GPS aktif.');
       if (pos.isMocked) throw AuthFailure('Lokasi palsu terdeteksi. Matikan aplikasi pengubah lokasi.');
-      final u = s.user!;
-      final p = s.project!;
-      final draft = LeaveRequest(
-        id: '',
-        type: RequestType.darurat,
-        uid: u.uid,
-        workerName: u.name,
-        workerId: u.workerId,
-        workerPosition: u.position,
-        projectId: p.id,
-        projectName: p.name,
-        mandorName: u.mandorName,
-        reason: text,
-        status: RequestStatus.menunggu,
-        createdAt: DateTime.now(),
-        attendanceKind: widget.kind,
-        lat: pos.latitude,
-        lng: pos.longitude,
-        accuracy: pos.accuracy,
-        distance: s.distanceTo(pos.latitude, pos.longitude),
-        radius: p.radius,
-        projectLat: p.lat,
-        projectLng: p.lng,
-        scheduleStart: u.scheduleStart,
-      );
-      final r = await s.submitRequest(draft);
+      final r = await s.submitEmergency(widget.kind, text, pos);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => RequestStatusScreen(request: r)));
     } on AuthFailure catch (e) {
@@ -90,25 +66,26 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
-    final u = s.user!;
-    final p = s.project;
+    if (s.employee == null) return const Scaffold(); // sesi dikosongkan; layar sedang ditutup
+    final e = s.employee!;
+    final p = s.nearestProject();
     final pos = s.position;
-    final d = s.distance;
+    final d = p == null ? null : s.distanceTo(p);
+    final inRadius = s.projectHere() != null;
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
           ScreenHeader(title: 'Absen Darurat', subtitle: '${widget.kind.label} · ${Fmt.date(DateTime.now())}'),
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
-              const InfoBanner('Di luar radius proyek. Ajukan kehadiran untuk ditinjau Mandor.', icon: Icons.warning_amber_rounded, tone: Tone.warning),
+              const InfoBanner('Di luar radius lokasi kerja. Ajukan kehadiran untuk ditinjau atasan.', icon: Icons.warning_amber_rounded, tone: Tone.warning),
               const SizedBox(height: 12),
               AppCard(
                 padding: const EdgeInsets.all(12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     const Expanded(child: Text('Lokasi saat ini', style: T.title)),
-                    if (pos != null && p != null)
-                      s.inRadius ? const Pill('Dalam radius', tone: Tone.success) : const Pill('Di luar radius', tone: Tone.warning),
+                    if (pos != null && p != null) inRadius ? const Pill('Dalam radius', tone: Tone.success) : const Pill('Di luar radius', tone: Tone.warning),
                   ]),
                   const SizedBox(height: 10),
                   ProjectMap(
@@ -120,12 +97,8 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                   ),
                   const SizedBox(height: 10),
                   Row(children: [
-                    const Text('Jarak / Radius', style: T.small),
-                    const Spacer(),
-                    Text(
-                      d == null || p == null ? '-' : '${Fmt.meters(d)} / ${p.radius} m',
-                      style: T.label.copyWith(color: s.inRadius ? AppColors.text : AppColors.amber),
-                    ),
+                    Expanded(child: Text(p == null ? 'Lokasi terdekat' : 'Jarak ke ${p.name}', style: T.small)),
+                    Text(d == null || p == null ? '-' : '${Fmt.meters(d)} / ${p.radius} m', style: T.label.copyWith(color: inRadius ? AppColors.text : AppColors.amber)),
                   ]),
                   if (pos != null) ...[
                     const SizedBox(height: 4),
@@ -153,7 +126,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${u.mandorName} · Mandor', style: T.label),
+                      Text(e.supervisorName == null ? 'Admin perusahaan' : '${e.supervisorName} · Atasan', style: T.label),
                       const SizedBox(height: 2),
                       const Text('Kehadiran ditinjau setelah dikirim', style: T.small),
                     ]),
@@ -169,7 +142,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
               label: 'Kirim Pengajuan',
               icon: Icons.send_rounded,
               loading: _sending,
-              onPressed: pos == null || p == null ? null : _submit,
+              onPressed: pos == null ? null : _submit,
             ),
           ]),
         ]),

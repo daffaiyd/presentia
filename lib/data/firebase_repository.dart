@@ -1,41 +1,29 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 
+import '../models/crew.dart';
 import '../models/models.dart';
 import 'repository.dart';
 
-/// Normalisasi ID Pekerja / nomor HP menjadi kunci di koleksi `loginIndex`.
-String normalizeIdentifier(String raw) {
-  final s = raw.trim().toUpperCase().replaceAll(' ', '');
-  final digits = s.replaceAll(RegExp(r'[^0-9]'), '');
-  if (RegExp(r'^\+?[0-9\-]+$').hasMatch(s) && digits.length >= 8) {
-    var d = digits;
-    if (d.startsWith('62')) d = '0${d.substring(2)}';
-    return d;
-  }
-  return s;
-}
+/// Normalisasi kode undangan: huruf besar, tanpa spasi/tanda hubung.
+String normalizeCode(String raw) => raw.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 
-int lateMinutesFor(DateTime t, String scheduleStart) {
-  final start = _minutes(scheduleStart);
-  final now = t.hour * 60 + t.minute;
-  return now > start ? now - start : 0;
-}
-
-int earlyMinutesFor(DateTime t, String scheduleEnd) {
-  final end = _minutes(scheduleEnd);
-  final now = t.hour * 60 + t.minute;
-  return now < end ? end - now : 0;
-}
-
-int _minutes(String hhmm) {
-  final p = hhmm.split(':');
-  return int.parse(p[0]) * 60 + int.parse(p[1]);
-}
+String authMessage(FirebaseAuthException e) => switch (e.code) {
+      'wrong-password' || 'invalid-credential' || 'invalid-login-credentials' || 'user-not-found' => 'Email atau password salah.',
+      'email-already-in-use' => 'Email sudah terdaftar. Silakan masuk.',
+      'invalid-email' => 'Format email tidak valid.',
+      'weak-password' => 'Password minimal 8 karakter.',
+      'user-disabled' => 'Akun dinonaktifkan.',
+      'too-many-requests' => 'Terlalu banyak percobaan. Coba lagi beberapa saat lagi.',
+      'network-request-failed' => 'Tidak ada koneksi internet.',
+      'operation-not-allowed' => 'Metode masuk ini belum diaktifkan. Hubungi admin aplikasi.',
+      'web-context-canceled' || 'canceled' => 'Masuk dengan Google dibatalkan.',
+      _ => 'Gagal masuk. Coba lagi.',
+    };
 
 class FirebaseRepository implements Repository {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -45,219 +33,363 @@ class FirebaseRepository implements Repository {
   bool get isDemo => false;
 
   dynamic _fs(dynamic v) => encodeDates(v, (d) => Timestamp.fromDate(d));
+  String _c(String cid) => 'companies/$cid';
+
+  // ------------------------------------------------------------------ akun
+
+  Future<Person> _ensurePerson(User u, {String? name}) async {
+    final ref = _db.collection('users').doc(u.uid);
+    final snap = await ref.get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 15));
+    if (snap.exists) return Person.fromMap(u.uid, snap.data()!);
+    final data = {
+      'name': name ?? u.displayName ?? (u.email ?? '').split('@').first,
+      'email': u.email ?? '',
+      'createdAt': FieldValue.serverTimestamp(),
+      'employment': null,
+    };
+    await ref.set(data);
+    return Person.fromMap(u.uid, data);
+  }
 
   @override
-  Future<UserProfile> signIn(String identifier, String password, String deviceId) async {
-    final key = normalizeIdentifier(identifier);
-    DocumentSnapshot<Map<String, dynamic>> idx;
+  Future<Person?> currentPerson() async {
+    final u = _auth.currentUser;
+    if (u == null) return null;
+    return _ensurePerson(u);
+  }
+
+  Future<Person> _wrap(Future<UserCredential> Function() fn, {String? name}) async {
     try {
-      idx = await _db.collection('loginIndex').doc(key).get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 15));
-    } catch (_) {
+      final cred = await fn();
+      if (name != null) await cred.user!.updateDisplayName(name);
+      return await _ensurePerson(cred.user!, name: name);
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(authMessage(e));
+    } on TimeoutException {
+      throw AuthFailure('Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
+    } on FirebaseException {
       throw AuthFailure('Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
     }
-    final email = idx.data()?['email'] as String?;
-    if (!idx.exists || email == null) throw AuthFailure('ID Pekerja atau nomor HP tidak terdaftar.');
-
-    try {
-      await _auth.signInWithEmailAndPassword(email: email, password: password);
-    } on FirebaseAuthException catch (e) {
-      throw AuthFailure(switch (e.code) {
-        'wrong-password' || 'invalid-credential' || 'invalid-login-credentials' || 'user-not-found' => 'Password salah. Periksa kembali password Anda.',
-        'user-disabled' => 'Akun dinonaktifkan. Hubungi admin proyek.',
-        'too-many-requests' => 'Terlalu banyak percobaan. Coba lagi beberapa saat lagi.',
-        'network-request-failed' => 'Tidak ada koneksi internet.',
-        _ => 'Gagal masuk. Coba lagi.',
-      });
-    }
-    try {
-      return await _loadAndBind(_auth.currentUser!.uid, deviceId);
-    } catch (e) {
-      await _auth.signOut();
-      if (e is AuthFailure) rethrow;
-      throw AuthFailure('Gagal memuat data pekerja. Coba lagi.');
-    }
-  }
-
-  Future<UserProfile> _loadAndBind(String uid, String deviceId) async {
-    final ref = _db.collection('users').doc(uid);
-    final snap = await ref.get(const GetOptions(source: Source.server));
-    final data = snap.data();
-    if (!snap.exists || data == null) throw AuthFailure('Data pekerja belum terdaftar. Hubungi admin proyek.');
-    if ((data['status'] ?? 'aktif') != 'aktif') throw AuthFailure('Akun tidak aktif. Hubungi admin proyek.');
-
-    final bound = data['deviceId'] as String?;
-    if (bound == null || bound.isEmpty) {
-      final ok = await _db.runTransaction<bool>((tx) async {
-        final s = await tx.get(ref);
-        final b = s.data()?['deviceId'] as String?;
-        if (b == null || b.isEmpty) {
-          tx.update(ref, {'deviceId': deviceId, 'deviceBoundAt': FieldValue.serverTimestamp()});
-          return true;
-        }
-        return b == deviceId;
-      });
-      if (!ok) throw AuthFailure('Akun ini sudah terikat dengan perangkat lain. Hubungi admin proyek.');
-      data['deviceId'] = deviceId;
-    } else if (bound != deviceId) {
-      throw AuthFailure('Akun ini sudah terikat dengan perangkat lain. Hubungi admin proyek.');
-    }
-    return UserProfile.fromMap(uid, data);
   }
 
   @override
-  Future<UserProfile?> restore(String deviceId) async {
-    final user = _auth.currentUser;
-    if (user == null) return null;
-    final snap = await _db.collection('users').doc(user.uid).get();
-    final data = snap.data();
-    if (data == null) {
-      await _auth.signOut();
-      return null;
+  Future<Person> signInEmail(String email, String password) =>
+      _wrap(() => _auth.signInWithEmailAndPassword(email: email, password: password));
+
+  @override
+  Future<Person> registerEmail(String name, String email, String password) =>
+      _wrap(() => _auth.createUserWithEmailAndPassword(email: email, password: password), name: name);
+
+  @override
+  Future<Person> signInGoogle() => _wrap(() => _auth.signInWithProvider(GoogleAuthProvider()));
+
+  @override
+  Future<void> sendPasswordReset(String email) async {
+    try {
+      await _auth.setLanguageCode('id');
+      await _auth.sendPasswordResetEmail(email: email);
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(authMessage(e));
     }
-    final profile = UserProfile.fromMap(user.uid, data);
-    if (profile.deviceId != deviceId || profile.status != 'aktif') {
-      await _auth.signOut();
-      return null;
-    }
-    return profile;
   }
 
   @override
   Future<void> signOut() => _auth.signOut();
 
+  // ------------------------------------------------------------------ kepegawaian
+
   @override
-  Future<void> markFaceRegistered(String uid) async {
-    await _db.collection('users').doc(uid).update({
-      'faceRegistered': true,
-      'faceRegisteredAt': FieldValue.serverTimestamp(),
-    }).timeout(const Duration(seconds: 10), onTimeout: () {});
+  Future<InvitePreview> checkInvite(String raw) async {
+    final code = normalizeCode(raw);
+    if (code.length != 8) throw AuthFailure('Kode undangan terdiri dari 8 huruf/angka.');
+    DocumentSnapshot<Map<String, dynamic>> snap;
+    try {
+      snap = await _db.collection('invites').doc(code).get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 15));
+    } catch (_) {
+      throw AuthFailure('Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
+    }
+    final m = snap.data();
+    if (m == null || m['type'] != 'employee') throw AuthFailure('Kode undangan tidak ditemukan. Periksa kembali kodenya.');
+    if (m['usedBy'] != null) throw AuthFailure('Kode ini sudah dipakai. Minta kode baru ke admin perusahaan.');
+    final exp = toDate(m['expiresAt']);
+    if (exp == null || exp.isBefore(DateTime.now())) throw AuthFailure('Kode ini sudah kedaluwarsa. Minta kode baru ke admin perusahaan.');
+    return InvitePreview(
+      code: code,
+      companyId: m['companyId'].toString(),
+      companyName: (m['companyName'] ?? '').toString(),
+      employeeId: m['employeeId'].toString(),
+      employeeName: (m['employeeName'] ?? '').toString(),
+      position: '',
+    );
   }
 
   @override
-  Stream<Project?> watchProject(String projectId) => _db
-      .collection('projects')
-      .doc(projectId)
-      .snapshots()
-      .map((s) => s.exists ? Project.fromMap(s.id, s.data()!) : null);
-
-  @override
-  Future<void> updateProjectLocation(String projectId, double lat, double lng, int radius, String byName) async {
-    await _db.collection('projects').doc(projectId).update({
-      'lat': lat,
-      'lng': lng,
-      'radius': radius,
-      'updatedAt': FieldValue.serverTimestamp(),
-      'updatedBy': byName,
-    }).timeout(const Duration(seconds: 12));
+  Future<Person> redeemInvite(Person me, InvitePreview inv, String deviceId) async {
+    if (me.employment != null) throw AuthFailure('Akun Anda masih tertaut ke ${me.employment!.companyName}.');
+    final empRef = _db.doc('${_c(inv.companyId)}/employees/${inv.employeeId}');
+    final batch = _db.batch()
+      ..update(_db.collection('invites').doc(inv.code), {'usedBy': me.uid, 'usedAt': FieldValue.serverTimestamp()})
+      ..update(empRef, {
+        'uid': me.uid,
+        'linkedEmail': me.email,
+        'linkedAt': FieldValue.serverTimestamp(),
+        'linkedVia': inv.code,
+        'deviceId': deviceId,
+        'deviceBoundAt': FieldValue.serverTimestamp(),
+      });
+    final ref = EmploymentRef(companyId: inv.companyId, employeeId: inv.employeeId, companyName: inv.companyName);
+    batch.update(_db.collection('users').doc(me.uid), {'employment': ref.toMap()});
+    try {
+      await batch.commit().timeout(const Duration(seconds: 20));
+    } on FirebaseException catch (e) {
+      throw AuthFailure(e.code == 'permission-denied'
+          ? 'Kode tidak bisa dipakai. Mungkin sudah dipakai, kedaluwarsa, atau data karyawan dinonaktifkan.'
+          : 'Gagal menautkan akun. Periksa koneksi lalu coba lagi.');
+    } on TimeoutException {
+      throw AuthFailure('Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
+    }
+    // Riwayat kepegawaian (tidak menghalangi bila gagal).
+    try {
+      final emp = (await empRef.get()).data() ?? {};
+      await _db.doc('users/${me.uid}/employments/${inv.companyId}_${inv.employeeId}').set({
+        'companyId': inv.companyId,
+        'companyName': inv.companyName,
+        'employeeId': inv.employeeId,
+        'employeeNo': emp['employeeNo'] ?? '',
+        'position': emp['position'] ?? '',
+        'linkedAt': FieldValue.serverTimestamp(),
+        'endedAt': null,
+      });
+    } catch (_) {}
+    return me.copyWith(employment: ref);
   }
 
-  String _dayId(String uid, String date) => '${uid}_${date.replaceAll('-', '')}';
+  @override
+  Future<Person> clearEmployment(Person me) async {
+    final ref = me.employment;
+    await _db.collection('users').doc(me.uid).update({'employment': null});
+    if (ref != null) {
+      try {
+        await _db.doc('users/${me.uid}/employments/${ref.companyId}_${ref.employeeId}').update({'endedAt': FieldValue.serverTimestamp()});
+      } catch (_) {}
+    }
+    return me.copyWith(clearEmployment: true);
+  }
+
+  DocumentReference<Map<String, dynamic>> _emp(EmploymentRef r) => _db.doc('${_c(r.companyId)}/employees/${r.employeeId}');
 
   @override
-  Stream<AttendanceDay?> watchDay(String uid, String date) => _db
-      .collection('attendance')
-      .doc(_dayId(uid, date))
+  Stream<Employee?> watchEmployee(EmploymentRef r) =>
+      _emp(r).snapshots().map((s) => s.exists ? Employee.fromMap(s.id, r.companyId, s.data()!) : null);
+
+  @override
+  Future<Employee?> getEmployee(EmploymentRef r) async {
+    final s = await _emp(r).get().timeout(const Duration(seconds: 12));
+    return s.exists ? Employee.fromMap(s.id, r.companyId, s.data()!) : null;
+  }
+
+  @override
+  Future<Company?> getCompany(String cid) async {
+    final s = await _db.doc(_c(cid)).get().timeout(const Duration(seconds: 12));
+    return s.exists ? Company.fromMap(s.id, s.data()!) : null;
+  }
+
+  @override
+  Stream<List<Project>> watchProjects(String cid) =>
+      _db.collection('${_c(cid)}/projects').snapshots().map((q) => q.docs.map((d) => Project.fromMap(d.id, d.data())).toList());
+
+  @override
+  Future<void> bindDevice(EmploymentRef r, String deviceId) =>
+      _emp(r).update({'deviceId': deviceId, 'deviceBoundAt': FieldValue.serverTimestamp()}).timeout(const Duration(seconds: 12));
+
+  @override
+  Future<void> markFaceRegistered(EmploymentRef r) =>
+      _emp(r).update({'faceRegistered': true, 'faceRegisteredAt': FieldValue.serverTimestamp()}).timeout(const Duration(seconds: 10), onTimeout: () {});
+
+  @override
+  Stream<List<EmploymentHistory>> watchEmploymentHistory(String uid) => _db
+      .collection('users/$uid/employments')
       .snapshots()
-      .map((s) => s.exists ? AttendanceDay.fromMap(s.data()!) : null);
+      .map((q) => q.docs.map((d) => EmploymentHistory.fromMap(d.data())).toList()
+        ..sort((a, b) => (b.linkedAt ?? DateTime(0)).compareTo(a.linkedAt ?? DateTime(0))));
+
+  // ------------------------------------------------------------------ presensi
+
+  List<AttendanceEvent> _events(String cid, QuerySnapshot<Map<String, dynamic>> q) =>
+      q.docs.map((d) => AttendanceEvent.fromMap(d.id, d.data(), companyId: cid)).toList()..sort((a, b) => a.time.compareTo(b.time));
 
   @override
-  Stream<List<AttendanceDay>> watchMonth(String uid, String month) => _db
-      .collection('attendance')
+  Stream<List<AttendanceEvent>> watchMyMonth(String cid, String uid, String month) => _db
+      .collection('${_c(cid)}/attendance')
       .where('uid', isEqualTo: uid)
       .where('month', isEqualTo: month)
       .snapshots()
-      .map((q) => q.docs.map((d) => AttendanceDay.fromMap(d.data())).toList()..sort((a, b) => b.date.compareTo(a.date)));
+      .map((q) => _events(cid, q));
 
   @override
-  Future<void> saveMark({
-    required UserProfile user,
-    required String projectId,
-    required String date,
-    required AttendanceKind kind,
-    required AttendanceMark mark,
-    required String deviceId,
-  }) async {
-    final data = {
-      'uid': user.uid,
-      'projectId': projectId,
-      'date': date,
-      'month': date.substring(0, 7),
-      'workerName': user.name,
-      'deviceId': deviceId,
-      'updatedAt': FieldValue.serverTimestamp(),
-      kind == AttendanceKind.masuk ? 'checkIn' : 'checkOut': _fs(mark.toMap()),
-    };
-    await _db.collection('attendance').doc(_dayId(user.uid, date)).set(data, SetOptions(merge: true));
-  }
+  Stream<List<AttendanceEvent>> watchMyDates(String cid, String uid, List<String> dates) => _db
+      .collection('${_c(cid)}/attendance')
+      .where('uid', isEqualTo: uid)
+      .where('date', whereIn: dates)
+      .snapshots()
+      .map((q) => _events(cid, q));
 
   @override
-  Future<LeaveRequest> submitRequest(LeaveRequest draft, {File? photo}) async {
-    final ref = _db.collection('requests').doc();
-    var r = LeaveRequest.fromMap(ref.id, draft.toMap());
-    if (photo != null) {
-      final sref = FirebaseStorage.instance.ref('requests/${draft.uid}/${ref.id}.jpg');
-      await sref.putFile(photo, SettableMetadata(contentType: 'image/jpeg')).timeout(const Duration(seconds: 60));
-      final url = await sref.getDownloadURL();
-      r = r.copyWith(photoUrl: url);
+  Future<void> saveEvent(AttendanceEvent e) async {
+    final ref = _db.doc('${_c(e.companyId)}/attendance/${e.id}');
+    final data = Map<String, dynamic>.from(_fs(e.toMap()) as Map)..['serverTime'] = FieldValue.serverTimestamp();
+    try {
+      await ref.set(data).timeout(const Duration(seconds: 12));
+    } on FirebaseException catch (ex) {
+      // Kirim ulang kejadian yang sebenarnya sudah tersimpan ditolak aturan (tidak boleh diubah) -> anggap berhasil.
+      if (ex.code == 'permission-denied') {
+        final s = await ref.get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 12));
+        if (s.exists) return;
+      }
+      rethrow;
     }
-    final data = Map<String, dynamic>.from(_fs(r.toMap()) as Map);
-    data['serverCreatedAt'] = FieldValue.serverTimestamp();
-    // Bila koneksi lambat, Firestore tetap menyimpan di antrean lokal dan menyinkronkan otomatis.
-    await ref.set(data).timeout(const Duration(seconds: 8), onTimeout: () {});
-    return r;
   }
 
-  List<LeaveRequest> _mapReqs(QuerySnapshot<Map<String, dynamic>> q) =>
+  // ------------------------------------------------------------------ pengajuan
+
+  List<LeaveRequest> _reqs(QuerySnapshot<Map<String, dynamic>> q) =>
       q.docs.map((d) => LeaveRequest.fromMap(d.id, d.data())).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   @override
-  Stream<List<LeaveRequest>> watchMyRequests(String uid) =>
-      _db.collection('requests').where('uid', isEqualTo: uid).snapshots().map(_mapReqs);
+  Stream<List<LeaveRequest>> watchMyRequests(String cid, String uid) =>
+      _db.collection('${_c(cid)}/requests').where('uid', isEqualTo: uid).snapshots().map(_reqs);
 
   @override
-  Stream<LeaveRequest?> watchRequest(String id) =>
-      _db.collection('requests').doc(id).snapshots().map((s) => s.exists ? LeaveRequest.fromMap(s.id, s.data()!) : null);
+  Stream<LeaveRequest?> watchRequest(String cid, String id) =>
+      _db.doc('${_c(cid)}/requests/$id').snapshots().map((s) => s.exists ? LeaveRequest.fromMap(s.id, s.data()!) : null);
 
   @override
-  Stream<List<LeaveRequest>> watchProjectRequests(String projectId) =>
-      _db.collection('requests').where('projectId', isEqualTo: projectId).snapshots().map(_mapReqs);
+  Future<LeaveRequest> submitRequest(String cid, LeaveRequest draft, {Uint8List? photo}) async {
+    final ref = _db.collection('${_c(cid)}/requests').doc();
+    final r = LeaveRequest.fromMap(ref.id, draft.toMap());
+    final data = Map<String, dynamic>.from(_fs(r.toMap()) as Map)
+      ..['createdAt'] = FieldValue.serverTimestamp()
+      ..['hasPhoto'] = photo != null;
+    final batch = _db.batch()..set(ref, data);
+    if (photo != null) {
+      batch.set(_db.doc('${_c(cid)}/requestPhotos/${ref.id}'), {'uid': r.uid, 'name': r.photoName ?? 'foto.jpg', 'data': base64Encode(photo)});
+    }
+    // Bila koneksi lambat, Firestore tetap menyimpan di antrean lokal dan menyinkronkan otomatis.
+    await batch.commit().timeout(const Duration(seconds: 10), onTimeout: () {});
+    return r;
+  }
 
   @override
-  Future<void> reviewRequest(LeaveRequest r, bool approve, UserProfile reviewer) async {
-    final batch = _db.batch();
-    batch.update(_db.collection('requests').doc(r.id), {
-      'status': approve ? 'disetujui' : 'ditolak',
-      'reviewedBy': reviewer.uid,
-      'reviewedByName': reviewer.name,
-      'reviewedAt': Timestamp.now(),
-    });
+  Future<void> cancelRequest(String cid, LeaveRequest r) => _db
+      .doc('${_c(cid)}/requests/${r.id}')
+      .update({'status': 'dibatalkan', 'reviewedAt': FieldValue.serverTimestamp()}).timeout(const Duration(seconds: 12));
+
+  @override
+  Future<Uint8List?> loadPhoto(String cid, String id) async {
+    final s = await _db.doc('${_c(cid)}/requestPhotos/$id').get().timeout(const Duration(seconds: 20));
+    final data = s.data()?['data'];
+    return data is String ? base64Decode(data) : null;
+  }
+
+  // ------------------------------------------------------------------ atasan
+
+  @override
+  Stream<List<LeaveRequest>> watchApprovals(String cid, String eid) =>
+      _db.collection('${_c(cid)}/requests').where('approverId', isEqualTo: eid).snapshots().map(_reqs);
+
+  @override
+  Stream<List<Employee>> watchTeam(String cid, String eid) => _db
+      .collection('${_c(cid)}/employees')
+      .where('supervisorId', isEqualTo: eid)
+      .snapshots()
+      .map((q) => q.docs.map((d) => Employee.fromMap(d.id, cid, d.data())).where((e) => e.isActive).toList()
+        ..sort((a, b) => a.name.compareTo(b.name)));
+
+  @override
+  Stream<List<AttendanceEvent>> watchEmployeeDates(String cid, String employeeId, List<String> dates) => _db
+      .collection('${_c(cid)}/attendance')
+      .where('employeeId', isEqualTo: employeeId)
+      .where('date', whereIn: dates)
+      .snapshots()
+      .map((q) => _events(cid, q));
+
+  @override
+  Future<void> reviewRequest(String cid, LeaveRequest r, bool approve, Person reviewer, {String? note}) async {
+    final batch = _db.batch()
+      ..update(_db.doc('${_c(cid)}/requests/${r.id}'), {
+        'status': approve ? 'disetujui' : 'ditolak',
+        'reviewedBy': reviewer.uid,
+        'reviewedByName': reviewer.name,
+        'reviewedAt': FieldValue.serverTimestamp(),
+        'reviewNote': (note == null || note.isEmpty) ? null : note,
+      });
     if (approve && r.type == RequestType.darurat) {
-      final kind = r.attendanceKind ?? AttendanceKind.masuk;
-      final date = '${r.createdAt.year}-${r.createdAt.month.toString().padLeft(2, '0')}-${r.createdAt.day.toString().padLeft(2, '0')}';
-      final mark = AttendanceMark(
-        time: r.createdAt,
-        lat: r.lat ?? 0,
-        lng: r.lng ?? 0,
-        accuracy: r.accuracy ?? 0,
-        distance: r.distance ?? 0,
-        inRadius: false,
-        lateMinutes: kind == AttendanceKind.masuk ? lateMinutesFor(r.createdAt, r.scheduleStart) : 0,
-        source: 'darurat',
-      );
-      batch.set(
-        _db.collection('attendance').doc(_dayId(r.uid, date)),
-        {
-          'uid': r.uid,
-          'projectId': r.projectId,
-          'date': date,
-          'month': date.substring(0, 7),
-          'workerName': r.workerName,
-          'updatedAt': FieldValue.serverTimestamp(),
-          kind == AttendanceKind.masuk ? 'checkIn' : 'checkOut': _fs(mark.toMap()),
-        },
-        SetOptions(merge: true),
-      );
+      batch.set(_db.doc('${_c(cid)}/attendance/${r.id}'), _fs(emergencyEvent(cid, r).toMap())..['serverTime'] = FieldValue.serverTimestamp());
     }
     await batch.commit().timeout(const Duration(seconds: 12));
   }
+
+  // ------------------------------------------------------------------ kru mandor
+
+  /// Tulisan ke catatan kru langsung tampil dari cache lokal; tidak ditunggu sampai server
+  /// menerimanya agar tetap bisa dipakai di lokasi tanpa sinyal (Firestore mengirim saat online).
+  void _fireAndForget(Future<void> f) => f.catchError((Object e) => debugPrint('crew write: $e'));
+
+  @override
+  Stream<List<CrewWorker>> watchCrew(String uid) => _db
+      .collection('users/$uid/crew')
+      .snapshots()
+      .map((q) => q.docs.map((d) => CrewWorker.fromMap(d.id, d.data())).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())));
+
+  @override
+  Future<void> saveCrewWorker(String uid, CrewWorker w) async {
+    _fireAndForget(_db.doc('users/$uid/crew/${w.id}').set({
+      ...w.toMap(),
+      if (w.createdAt == null) 'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true)));
+  }
+
+  @override
+  Stream<CrewDay?> watchCrewDay(String uid, String date) =>
+      _db.doc('users/$uid/crewDays/$date').snapshots().map((s) => s.exists ? CrewDay.fromMap(s.id, s.data()!) : null);
+
+  @override
+  Stream<List<CrewDay>> watchCrewDays(String uid, String from, String to) => _db
+      .collection('users/$uid/crewDays')
+      .where('date', isGreaterThanOrEqualTo: from)
+      .where('date', isLessThanOrEqualTo: to)
+      .snapshots()
+      .map((q) => q.docs.map((d) => CrewDay.fromMap(d.id, d.data())).toList());
+
+  @override
+  Future<void> saveCrewDay(String uid, CrewDay d) async {
+    _fireAndForget(_db.doc('users/$uid/crewDays/${d.date}').set({...d.toMap(), 'updatedAt': FieldValue.serverTimestamp()}));
+  }
+}
+
+/// Kejadian presensi dari absen darurat yang disetujui (ID = ID pengajuan).
+AttendanceEvent emergencyEvent(String cid, LeaveRequest r) {
+  final date = r.eventDate ?? '${r.createdAt.year}-${r.createdAt.month.toString().padLeft(2, '0')}-${r.createdAt.day.toString().padLeft(2, '0')}';
+  return AttendanceEvent(
+    id: r.id,
+    companyId: cid,
+    employeeId: r.employeeId,
+    uid: r.uid,
+    date: date,
+    kind: r.attendanceKind ?? AttendanceKind.masuk,
+    projectId: r.projectId,
+    projectName: r.projectName,
+    time: r.eventTime ?? r.createdAt,
+    lat: r.lat ?? 0,
+    lng: r.lng ?? 0,
+    accuracy: r.accuracy ?? 0,
+    distance: r.distance,
+    inRadius: false,
+    source: 'darurat',
+    requestId: r.id,
+    lateMinutes: r.lateMinutes,
+    earlyMinutes: r.earlyMinutes,
+    overtimeMinutes: r.overtimeMinutes,
+  );
 }

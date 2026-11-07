@@ -1,66 +1,153 @@
 # Presentia — project notes for Claude
 
-Flutter smart-attendance app for construction workers. Firebase backend, on-device face recognition with liveness detection, GPS geofence on OpenStreetMap. UI text is Indonesian. The owner prefers to talk in English.
+Multi-company, face-verified attendance for construction contractors.
+- **Mobile app (Flutter)** for the contractor's own employees.
+- **Web panel** (`panel/`, static JS + Firebase JS SDK, Firebase Hosting) for each company's admins.
+- **Firebase** (Auth + Firestore + Hosting) behind both, on the free Spark plan: no Cloud Functions, no Storage.
 
-The UI follows the owner's design mockup (light background, teal `#0E6B63` primary, Inter font, rounded white cards). Keep new screens consistent with `lib/core/theme.dart` and `lib/widgets/common.dart`.
+UI text is Indonesian. The owner prefers to talk in English. It's a class project: the owner wants the
+workflow close to real practice but only essential security. The full design is in `docs/DESIGN.md`;
+keep it in sync.
 
-## Status
-- `flutter build apk --debug` succeeds (Flutter 3.47.8, 2026-10-28). It has **not yet been run on a phone**, and `flutter analyze` has not been run. Run it on a real Android phone; there is no emulator, and Windows/web can't run the camera/ML Kit/TFLite plugins.
-- Setup: `powershell -ExecutionPolicy Bypass -File .\setup.ps1`. It runs `flutter create` for android/ios, copies `platform/android/AndroidManifest.xml`, sets minSdk 26 and NDK 28.2, adds the JVM 17 block to `android/build.gradle.kts`, and runs pub get.
-- Build fixes that were needed (keep them if `android/` is regenerated):
-  - NDK `28.2.13676358`, because every plugin requires it.
-  - `android/build.gradle.kts` pins Java and Kotlin to JVM 17 in all plugins. `tflite_flutter` otherwise compiles Java for 1.8 and Kotlin for 21, and the build fails.
-  - `tflite_flutter: ^0.12.1`. 0.11 pulls in TFLite 2.11, whose libraries share the `org.tensorflow.lite` namespace, and current AGP rejects that.
-- Flutter warns that `android_id`, `camera_android_camerax` and `device_info_plus` apply the Kotlin Gradle Plugin and will break in a future Flutter. Upgrade them when that happens.
-- Firebase is connected to project `presentia-app-zpkqm` (2026-10-29), with Firestore in `asia-southeast2` (Jakarta), `firestore.rules` deployed, Email/Password auth, and seeded accounts `PKJ-0248` and `MDR-0012` from `tools/seed/seed-data.json`. **Storage is not set up**: it needs the Blaze plan, which the owner skipped for now, so request attachments won't upload and `storage.rules` isn't deployed.
-- Firebase admin tooling on this PC: `firebase` CLI logged in as the owner; `flutterfire` lives in `%LOCALAPPDATA%\Pub\Cache\bin`, which is not on PATH; the service-account key is at `tools/seed/service-account.json` (gitignored).
+The UI follows the owner's design mockup (light background, teal `#0E6B63` primary, Inter font, rounded
+white cards). Keep new app screens consistent with `lib/core/theme.dart` and `lib/widgets/common.dart`,
+and panel pages with `panel/style.css`. The visual system is written up in the root `DESIGN.md` (with
+`.impeccable/design.json`). Don't confuse it with `docs/DESIGN.md`, which is the architecture and data model.
+
+## Status (2026-11-05)
+- **Multi-company redesign is built:**
+  - companies, owner/admin roles, invite codes, employee records linked to accounts;
+  - multi-project check-in (masuk / pindah / pulang), attendance policies, supervisors, overtime requests;
+  - the employee's own history across employers;
+  - the web panel;
+  - Kru Saya: the mandor's private crew attendance (panel: "Mandor" checkbox on the employee).
+- **Verified:**
+  - `flutter analyze` is clean apart from 2 old info hints in `face_camera.dart` / `face_engine.dart`;
+  - `flutter test` passes (10 attendance-logic tests + 5 crew-recap tests);
+  - `flutter build apk --debug` succeeds;
+  - `tests/rules` passes (29 Firestore rules tests in the emulator);
+  - the panel was driven end to end against the emulators, with a Node script playing the app side.
+- **Not yet done** (needs the owner):
+  - `firebase deploy --only firestore,hosting` — the permission check blocked Claude from deploying;
+  - enable the **Google** sign-in provider in the console;
+  - register the debug SHA-1 for Google sign-in on Android (command in README §2);
+  - run the new app on a phone.
+- Build setup: `powershell -ExecutionPolicy Bypass -File .\setup.ps1`. Keep these fixes if `android/` is
+  regenerated:
+  - NDK `28.2.13676358`;
+  - JVM 17 for all plugins in `android/build.gradle.kts`;
+  - `tflite_flutter: ^0.12.1`.
+- Flutter warns that `android_id`, `camera_android_camerax` and `device_info_plus` apply KGP and will break
+  in a future Flutter; upgrade them then.
+- Firebase project `presentia-app-zpkqm` (Firestore in `asia-southeast2`). Web app ID
+  `1:183681052738:web:b8bdc3734bf8483e2c3ddb` (config in `panel/config.js`). On this PC the `firebase` CLI is
+  logged in as the owner, and `flutterfire` is in `%LOCALAPPDATA%\Pub\Cache\bin` (not on PATH).
+- Data from the first version (`loginIndex`, root `projects` / `attendance` / `requests`, old-style
+  `users` fields) was removed from the live database on 2026-11-05 after a backup
+  (`backups/firestore-legacy-2026-11-05.json`, gitignored: it holds personal data). The rules still deny
+  those paths. `tools/seed/` (seed.js + Node/Docker
+  admin panel on the owner's mini PC) is **legacy** and only manages that old model.
 
 ## Owner's hard requirements — do not break these
-1. **Face registration ("Kenali wajah Anda") is fully automatic.** It runs only on an account's first login and records with NO button. Liveness steps: look straight, blink, turn head, with one sample captured after each. Never add a "record", "capture" or "start" button. Previous agents kept doing this.
-2. **Face vectors are stored only on the device** (flutter_secure_storage, `lib/services/face_store.dart`). Never upload them.
-3. **The account is bound to the first device it logs in on.** The app must have no unbind or rebind feature. Admin-only resets live in `tools/seed/seed.js` (`reset-device`, `reset-face`, `set-password`) and in the web admin panel `tools/seed/admin.js` + `admin.html` (`npm run admin`, or Docker over Tailscale). Both run on admin machines, not in the app.
-4. **No placeholder, hint or prefilled text in ANY text box**, especially "Alasan" in Pengajuan Izin. No `hintText`, `labelText` or initial values. Labels go above the fields as separate Text widgets.
-5. **The camera viewfinder shows only the live camera preview.** Never add a worker photo, illustration or 2D vector of a person inside it.
-6. **"Mode Mandor & Admin" is visible only to role `mandor` or `admin`.** Pekerja accounts (e.g. Andi Pratama, Pekerja Struktur) must not see it.
-7. **No debugging, development or testing features, menus or buttons** in the app.
-8. **The map uses CARTO Voyager raster tiles with the owner's CARTO API key** (`_cartoKey` in `lib/widgets/project_map.dart`, via `flutter_map`). This replaced the earlier "no API key / OSM tiles" rule on 2026-10-29 at the owner's request. Keep the CARTO + OpenStreetMap attribution.
-9. **Demo accounts** (`DEMO` / `demo123` pekerja, `DEMO-MANDOR` / `demo123` mandor; see `lib/data/demo_repository.dart`):
-   - skip face registration (the attendance scan runs liveness only, no matching),
-   - have the geofence centre always at the phone's current location,
-   - keep all data strictly local (SharedPreferences), with no database connection. These rules apply to demo accounts only.
-10. The login hero banner was intentionally redesigned slightly from the mockup (`_HeroBanner` in `login_screen.dart`).
+1. **Face registration ("Kenali wajah Anda") is fully automatic.** It runs when an employment's face isn't
+   registered (after linking, or after an admin face reset) and records with NO button. Liveness steps:
+   look straight, blink, turn head, with one sample captured after each. Never add a "record", "capture"
+   or "start" button. Previous agents kept doing this.
+2. **Face vectors are stored only on the device** (flutter_secure_storage, `lib/services/face_store.dart`,
+   keyed by account uid). Never upload them.
+3. **The employment is bound to the phone it was linked on** (`employees/{eid}.deviceId`). The app has no
+   unbind or rebind feature. Resets (device, face, unlink account) live only in the web panel
+   (Karyawan → detail), done by the company's admins.
+4. **No placeholder, hint or prefilled text in ANY text box**, in the app and the panel, especially
+   "Alasan" in Pengajuan Izin. No `hintText`, `labelText` or initial values; labels go above the fields as
+   separate Text widgets / `<label>`s. (Edit forms show the current values; that's fine.)
+5. **The camera viewfinder shows only the live camera preview.** Never add a worker photo, illustration or
+   2D vector of a person inside it.
+6. **Supervisor and mandor features are visible only to them.** **Persetujuan** and **Tim saya** in Profil
+   appear only for employees who have subordinates or pending approvals. **Kru Saya** appears only for
+   employees an admin marked as mandor (`isMandor`). The old "Mode Mandor & Admin" screen was removed:
+   project location and radius are set in the web panel.
+   - In the owner's words, a **mandor** is specifically the person who manages informal workers (tukang,
+     kenek, laden), not a supervisor of contractor staff. Keep "atasan" and "mandor" separate.
+   - Kru Saya is the mandor's **private** crew attendance keeper, replacing the paper list. It is stored
+     under the mandor's account (`users/{uid}/crew`, `users/{uid}/crewDays`), and it is **never** shown in
+     the admin panel or readable by admins. Crew members have no accounts or face scans.
+7. **No debugging, development or testing features, menus or buttons** in the app. (The panel's
+   "emulator" badge only appears on localhost.)
+8. **The map uses CARTO Voyager raster tiles with the owner's CARTO API key** (`_cartoKey` in
+   `lib/widgets/project_map.dart`; `CARTO_KEY` in `panel/config.js`). Keep the CARTO + OpenStreetMap
+   attribution.
+9. **Demo accounts**, all with password `demo123`, typed into the login screen's Email field; see
+   `lib/data/demo_repository.dart`:
+   - `DEMO`: employee;
+   - `DEMO-ATASAN`: supervisor of `DEMO` and `DEMO-MANDOR`;
+   - `DEMO-MANDOR`: mandor with a sample crew.
+
+   They:
+   - skip face registration (the attendance scan runs liveness only, no matching);
+   - always have the project centre at the phone's current location;
+   - keep all data strictly local (SharedPreferences), with no database connection. These rules apply to
+     demo accounts only.
+10. The login hero banner was intentionally redesigned slightly from the mockup (`_HeroBanner` in
+    `login_screen.dart`).
 
 ## Architecture
-- `lib/data/session.dart`: the app state (ChangeNotifier via provider). Handles auth stage, location stream, connectivity, today's attendance, the offline queue and requests.
-- `lib/data/repository.dart`: the data interface, with two implementations:
-  - `firebase_repository.dart`: real accounts. Login resolves ID Pekerja / phone through `loginIndex/{key}` to an email, then Firebase Auth. Device binding happens in a transaction.
-  - `demo_repository.dart`: local-only.
-- Face:
-  - `services/face_engine.dart`: ML Kit detection, MobileFaceNet TFLite embedding (`assets/models/mobilefacenet.tflite`), liveness tracker. Match threshold `kFaceMatchThreshold = 0.62` (cosine).
-  - `services/face_camera.dart`: camera stream plus still capture.
-- Offline: attendance taken without a connection is queued on the device and synced automatically or from Riwayat → Presensi Offline.
-- Firestore collections: `loginIndex`, `users`, `projects`, `attendance/{uid_yyyyMMdd}`, `requests`. Rules are in `firestore.rules` and `storage.rules`.
-- Admin tools (`tools/seed/`, Node + firebase-admin with `service-account.json`):
-  - `common.js` holds `normalizeIdentifier` / `emailFor`, which must stay in sync with `lib/data/firebase_repository.dart`.
-  - `seed.js` is the CLI.
-  - `admin.js` is the web admin panel. It requires a per-start random token (embedded in the served page) on every `/api` call, and has two modes:
-    - **Local** (default): binds to `127.0.0.1:8787` and rejects non-localhost `Host` headers.
-    - **Password** (`ADMIN_PASSWORD` set): used for the Docker setup.
-      - Sign-in is at `/login` (`login.html`), and creates an in-memory 12 h session cookie (`pa_session`, HttpOnly, SameSite=Strict).
-      - After 5 failed logins, that IP is locked out for 15 minutes.
-      - Logins and every change are logged to stdout with the client IP.
-      - It refuses to start on a non-loopback `HOST` without a password of at least 10 characters.
-  - Docker: `tools/seed/Dockerfile`, built from the repo root, with `tools/seed/docker-compose.yml`.
-    - The owner runs it on an old HP t520 thin client (Ubuntu Server, also running Tailscale as a subnet router and Pi-hole). Only the owner uses the panel, reaching it at the mini PC's Tailscale IP, port 8787.
-    - The owner wants essential security only (class project).
-    - The service-account key is never in the image: the root `.dockerignore` is an allowlist, and the key is mounted as a Compose secret at `/run/secrets/service-account.json` via `SERVICE_ACCOUNT_FILE`.
-    - An earlier Tailscale-identity-header design was dropped: with a subnet router there is no `tailscale serve`, and the header could be spoofed from the LAN.
-  - The panel's UI text is Indonesian and has no placeholders, like the app.
-  - Deleting an account keeps `attendance` and `requests`.
-  - Deactivating sets `status: 'nonaktif'` and disables the Firebase Auth user.
-  - Worker IDs can't be changed after creation (the login email is derived from them), and `DEMO` / `DEMO-MANDOR` are reserved.
-- Screens are in `lib/screens/`: login, face enroll, home, face scan, attendance success, emergency (Absen Darurat), leave request (Pengajuan Izin), request status, history + detail lists (Izin / Sakit / Telat / Absen Darurat / Presensi Offline), profile, manager (Mode Mandor & Admin), review request.
+- **Data model and flows:** `docs/DESIGN.md`. Security lives entirely in `firestore.rules`; every change
+  there needs a test in `tests/rules/rules.test.js` (`npm test` runs it with the emulator; stop any other
+  emulator on port 8080 first).
+- **App:**
+  - `lib/data/session.dart`: app state (ChangeNotifier via provider).
+    - Stages: loading / signedOut / needsInvite / blocked / needsFace / ready.
+    - Handles device binding and face checks, the employee/projects/requests/approvals/team streams,
+      location, connectivity and the offline event queue.
+    - `nextAction` decides masuk / pindah / pulang.
+  - `lib/data/repository.dart` defines the interface, with two implementations:
+    - `firebase_repository.dart`: real accounts. Invite redemption is one batch; it also contains
+      `emergencyEvent`.
+    - `demo_repository.dart`: local-only.
+  - `lib/models/models.dart` holds the documents. `lib/models/attendance.dart` holds the pure logic
+    (lateness, night shifts, early leave / overtime, shifts and visits) and must match
+    `panel/lib/attendance.js`.
+  - Face:
+    - `services/face_engine.dart`: ML Kit detection, MobileFaceNet TFLite embedding, and the liveness
+      tracker. Match threshold `kFaceMatchThreshold = 0.62`.
+    - `services/face_camera.dart`: the camera stream.
+  - Attendance events are immutable, with IDs made on the phone so an offline retry is safe.
+  - Photos are compressed on the phone (`compressPhoto` in `leave_request_screen.dart`) into
+    `requestPhotos`.
+  - Screens (`lib/screens/`):
+    - login (Google/email, register, forgotten password);
+    - invite;
+    - face enroll;
+    - home;
+    - face scan;
+    - attendance success (offers overtime);
+    - emergency;
+    - leave request;
+    - request status (cancel);
+    - history + detail lists (Izin / Sakit / Telat / Lembur / Absen Darurat / Presensi Offline);
+    - profile;
+    - approvals;
+    - review request;
+    - team;
+    - crew (Kru Saya: daily sheet, crew members, weekly recap; `models/crew.dart` holds the recap logic);
+    - employment history.
+- **Panel** (`panel/`): `app.js` handles auth, the company picker, live `onSnapshot` store and the hash
+  router. Each view in `views/` has `mount` / `update` and gets its own container. Views:
+  - overview, employees (with invite codes);
+  - projects (Leaflet map + Nominatim search);
+  - requests, recap (SheetJS export), company;
+  - auth and onboarding.
+
+  It talks to the emulators automatically on localhost.
+- Employees can't read their supervisor's record, so the panel copies `supervisorName` onto the employee
+  (and updates it when the supervisor is renamed).
 
 ## Known trade-offs agreed with the owner
-- Reinstalling the app or changing phones loses the local face data. The admin must run `reset-face` (and `reset-device` for a new phone) before that worker can record again.
+- Reinstalling the app or changing phones loses the local face data. An admin must reset the face (and the
+  device, for a new phone) in the web panel before that employee can record again.
 - A demo account can never be outside the radius, so Absen Darurat can't be tested with demo accounts.
+- Only the contractor's own staff have accounts. Workers in mandor crews are only recorded by their mandor
+  in Kru Saya, without accounts, face checks or admin visibility.
+- Check-in times come from the phone clock (offline check-ins are allowed up to 14 days old); the server
+  timestamp is stored alongside as `serverTime`.

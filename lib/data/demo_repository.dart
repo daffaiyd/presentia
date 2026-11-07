@@ -1,89 +1,108 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../models/crew.dart';
 import '../models/models.dart';
-import 'firebase_repository.dart' show lateMinutesFor;
+import 'firebase_repository.dart' show emergencyEvent;
 import 'repository.dart';
 
 /// Akun demo: tidak perlu rekam wajah, titik geofence selalu mengikuti lokasi akun,
 /// dan semua data hanya tersimpan di perangkat (tanpa koneksi database).
+/// Masuk dengan email `DEMO` (karyawan), `DEMO-ATASAN` (atasan keduanya) atau `DEMO-MANDOR`
+/// (mandor dengan contoh kru harian), password `demo123`.
 class DemoAccounts {
   static const password = 'demo123';
+  static const companyId = 'demo-company';
   static const projectId = 'demo-proyek';
+  static const workerEid = 'demo-pekerja';
+  static const supervisorEid = 'demo-atasan';
+  static const mandorEid = 'demo-mandor';
+  static const mandorUid = 'demo-uid-mandor';
 
-  static final Map<String, Map<String, dynamic>> users = {
-    'DEMO': {
-      'uid': 'demo-pekerja',
-      'name': 'Pekerja Demo',
-      'workerId': 'DEMO',
-      'phone': '0800-0000-0001',
-      'role': 'pekerja',
-      'position': 'Pekerja struktur',
-      'company': 'Presentia Demo',
-      'projectId': projectId,
-      'mandorName': 'Mandor Demo',
-      'status': 'aktif',
-      'scheduleStart': '07:30',
-      'scheduleEnd': '17:00',
-    },
-    'DEMO-MANDOR': {
-      'uid': 'demo-mandor',
-      'name': 'Mandor Demo',
-      'workerId': 'DEMO-MANDOR',
-      'phone': '0800-0000-0002',
-      'role': 'mandor',
-      'position': 'Mandor lapangan',
-      'company': 'Presentia Demo',
-      'projectId': projectId,
-      'mandorName': 'Admin Proyek',
-      'status': 'aktif',
-      'scheduleStart': '07:30',
-      'scheduleEnd': '17:00',
-    },
+  static final Map<String, Map<String, dynamic>> people = {
+    'DEMO': {'uid': 'demo-uid-pekerja', 'eid': workerEid, 'name': 'Pekerja Demo', 'email': 'demo@presentia.app'},
+    'DEMO-ATASAN': {'uid': 'demo-uid-atasan', 'eid': supervisorEid, 'name': 'Atasan Demo', 'email': 'demo-atasan@presentia.app'},
+    'DEMO-MANDOR': {'uid': mandorUid, 'eid': mandorEid, 'name': 'Mandor Demo', 'email': 'demo-mandor@presentia.app'},
   };
 
-  static bool matches(String identifier) => users.containsKey(identifier.trim().toUpperCase());
+  static bool matches(String identifier) => people.containsKey(identifier.trim().toUpperCase());
+
+  static const _employees = {
+    workerEid: {'no': 'DEMO-01', 'name': 'Pekerja Demo', 'position': 'Pelaksana', 'sup': supervisorEid, 'uid': 'demo-uid-pekerja'},
+    supervisorEid: {'no': 'DEMO-02', 'name': 'Atasan Demo', 'position': 'Site Manager', 'sup': null, 'uid': 'demo-uid-atasan'},
+    mandorEid: {'no': 'DEMO-03', 'name': 'Mandor Demo', 'position': 'Mandor', 'sup': supervisorEid, 'uid': mandorUid},
+  };
+
+  static Employee employee(String eid) {
+    final d = _employees[eid] ?? _employees[workerEid]!;
+    return Employee.fromMap(eid, companyId, {
+      'employeeNo': d['no'],
+      'name': d['name'],
+      'phone': '',
+      'email': '',
+      'position': d['position'],
+      'supervisorId': d['sup'],
+      'supervisorName': d['sup'] == null ? null : 'Atasan Demo',
+      'projectIds': [projectId],
+      'policy': 'onsite',
+      'scheduleStart': '07:30',
+      'scheduleEnd': '17:00',
+      'workDays': [1, 2, 3, 4, 5, 6],
+      'status': 'aktif',
+      'uid': d['uid'],
+      'faceRegistered': true,
+      'isMandor': eid == mandorEid,
+    });
+  }
+
+  /// Contoh kru untuk akun demo mandor.
+  static const sampleCrew = [
+    {'id': 'demo-kru-1', 'name': 'Slamet Riyadi', 'role': 'Tukang Batu'},
+    {'id': 'demo-kru-2', 'name': 'Joko Susilo', 'role': 'Tukang Besi'},
+    {'id': 'demo-kru-3', 'name': 'Wahyu Hidayat', 'role': 'Kenek'},
+    {'id': 'demo-kru-4', 'name': 'Agus Setiawan', 'role': 'Laden'},
+  ];
+
+  static const company = Company(id: companyId, name: 'Presentia Demo', address: 'Data hanya tersimpan di perangkat ini');
 }
 
 class DemoRepository implements Repository {
-  static const _storeKey = 'presentia_demo_store';
+  static const _storeKey = 'presentia_demo_store_v2';
   static const _sessionKey = 'presentia_demo_session';
 
   final _changes = StreamController<void>.broadcast();
-  Map<String, dynamic> _store = {'attendance': <String, dynamic>{}, 'requests': <dynamic>[], 'radius': 100};
+  Map<String, dynamic> _store = {'events': <dynamic>[], 'requests': <dynamic>[], 'photos': <String, dynamic>{}};
   bool _loaded = false;
 
   @override
   bool get isDemo => true;
 
-  static Future<bool> hasSession() async {
-    final p = await SharedPreferences.getInstance();
-    return p.getString(_sessionKey) != null;
-  }
+  static Future<bool> hasSession() async => (await SharedPreferences.getInstance()).getString(_sessionKey) != null;
 
   Future<void> _load() async {
     if (_loaded) return;
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_storeKey);
+    final raw = (await SharedPreferences.getInstance()).getString(_storeKey);
     if (raw != null) {
       try {
         _store = Map<String, dynamic>.from(jsonDecode(raw) as Map);
       } catch (_) {}
     }
-    _store['attendance'] ??= <String, dynamic>{};
+    _store['events'] ??= <dynamic>[];
     _store['requests'] ??= <dynamic>[];
-    _store['radius'] ??= 100;
+    _store['photos'] ??= <String, dynamic>{};
+    _store['crew'] ??= <String, dynamic>{
+      DemoAccounts.mandorUid: [for (final w in DemoAccounts.sampleCrew) {...w, 'phone': '', 'active': true}],
+    };
+    _store['crewDays'] ??= <String, dynamic>{};
     _loaded = true;
   }
 
   Future<void> _persist() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString(_storeKey, jsonEncode(_store));
+    await (await SharedPreferences.getInstance()).setString(_storeKey, jsonEncode(_store));
     _changes.add(null);
   }
 
@@ -97,96 +116,106 @@ class DemoRepository implements Repository {
 
   dynamic _json(dynamic v) => encodeDates(v, (d) => d.millisecondsSinceEpoch);
 
-  UserProfile _profile(String key) {
-    final m = DemoAccounts.users[key]!;
-    return UserProfile.fromMap(m['uid'] as String, m, isDemo: true);
+  Person _person(String key) {
+    final p = DemoAccounts.people[key]!;
+    return Person(
+      uid: p['uid'] as String,
+      name: p['name'] as String,
+      email: p['email'] as String,
+      employment: EmploymentRef(companyId: DemoAccounts.companyId, employeeId: p['eid'] as String, companyName: DemoAccounts.company.name),
+    );
   }
 
+  // ------------------------------------------------------------------ akun
+
   @override
-  Future<UserProfile> signIn(String identifier, String password, String deviceId) async {
-    final key = identifier.trim().toUpperCase();
-    if (!DemoAccounts.users.containsKey(key)) throw AuthFailure('ID Pekerja atau nomor HP tidak terdaftar.');
-    if (password != DemoAccounts.password) throw AuthFailure('Password salah. Periksa kembali password Anda.');
+  Future<Person?> currentPerson() async {
+    final key = (await SharedPreferences.getInstance()).getString(_sessionKey);
+    if (key == null || !DemoAccounts.people.containsKey(key)) return null;
     await _load();
-    final p = await SharedPreferences.getInstance();
-    await p.setString(_sessionKey, key);
-    return _profile(key);
+    return _person(key);
   }
 
   @override
-  Future<UserProfile?> restore(String deviceId) async {
-    final p = await SharedPreferences.getInstance();
-    final key = p.getString(_sessionKey);
-    if (key == null || !DemoAccounts.users.containsKey(key)) return null;
+  Future<Person> signInEmail(String email, String password) async {
+    final key = email.trim().toUpperCase();
+    if (!DemoAccounts.people.containsKey(key)) throw AuthFailure('Akun demo tidak dikenal.');
+    if (password != DemoAccounts.password) throw AuthFailure('Email atau password salah.');
     await _load();
-    return _profile(key);
+    await (await SharedPreferences.getInstance()).setString(_sessionKey, key);
+    return _person(key);
   }
 
   @override
-  Future<void> signOut() async {
-    final p = await SharedPreferences.getInstance();
-    await p.remove(_sessionKey);
-  }
+  Future<Person> registerEmail(String name, String email, String password) => throw AuthFailure('Tidak tersedia untuk akun demo.');
+  @override
+  Future<Person> signInGoogle() => throw AuthFailure('Tidak tersedia untuk akun demo.');
+  @override
+  Future<void> sendPasswordReset(String email) => throw AuthFailure('Tidak tersedia untuk akun demo.');
 
   @override
-  Future<void> markFaceRegistered(String uid) async {}
+  Future<void> signOut() async => (await SharedPreferences.getInstance()).remove(_sessionKey);
+
+  // ------------------------------------------------------------------ kepegawaian
 
   @override
-  Stream<Project?> watchProject(String projectId) => _watch(() => Project(
-        id: DemoAccounts.projectId,
-        name: 'Proyek Demo',
-        address: 'Mengikuti lokasi Anda saat ini',
-        lat: 0,
-        lng: 0,
-        radius: toInt(_store['radius'], 100),
-      ));
+  Future<InvitePreview> checkInvite(String code) => throw AuthFailure('Tidak tersedia untuk akun demo.');
+  @override
+  Future<Person> redeemInvite(Person me, InvitePreview invite, String deviceId) => throw AuthFailure('Tidak tersedia untuk akun demo.');
+  @override
+  Future<Person> clearEmployment(Person me) async => me;
 
   @override
-  Future<void> updateProjectLocation(String projectId, double lat, double lng, int radius, String byName) async {
+  Stream<Employee?> watchEmployee(EmploymentRef ref) => _watch(() => DemoAccounts.employee(ref.employeeId));
+  @override
+  Future<Employee?> getEmployee(EmploymentRef ref) async => DemoAccounts.employee(ref.employeeId);
+  @override
+  Future<Company?> getCompany(String companyId) async => DemoAccounts.company;
+
+  @override
+  Stream<List<Project>> watchProjects(String companyId) => _watch(() => const [
+        Project(id: DemoAccounts.projectId, name: 'Proyek Demo', address: 'Mengikuti lokasi Anda saat ini', lat: 0, lng: 0, radius: 100),
+      ]);
+
+  @override
+  Future<void> bindDevice(EmploymentRef ref, String deviceId) async {}
+  @override
+  Future<void> markFaceRegistered(EmploymentRef ref) async {}
+
+  @override
+  Stream<List<EmploymentHistory>> watchEmploymentHistory(String uid) => _watch(() => [
+        EmploymentHistory(
+          companyId: DemoAccounts.companyId,
+          companyName: DemoAccounts.company.name,
+          employeeId: DemoAccounts.people.values.firstWhere((p) => p['uid'] == uid, orElse: () => DemoAccounts.people['DEMO']!)['eid'] as String,
+          employeeNo: '',
+          position: '',
+        ),
+      ]);
+
+  // ------------------------------------------------------------------ presensi
+
+  List<AttendanceEvent> get _events =>
+      (_store['events'] as List).map((e) => AttendanceEvent.fromJson(e as Map)).toList()..sort((a, b) => a.time.compareTo(b.time));
+
+  @override
+  Stream<List<AttendanceEvent>> watchMyMonth(String companyId, String uid, String month) =>
+      _watch(() => _events.where((e) => e.uid == uid && e.month == month).toList());
+
+  @override
+  Stream<List<AttendanceEvent>> watchMyDates(String companyId, String uid, List<String> dates) =>
+      _watch(() => _events.where((e) => e.uid == uid && dates.contains(e.date)).toList());
+
+  @override
+  Future<void> saveEvent(AttendanceEvent e) async {
     await _load();
-    // Titik akun demo selalu mengikuti lokasi pengguna; hanya radius yang disimpan.
-    _store['radius'] = radius;
+    final list = _store['events'] as List;
+    if (list.any((x) => (x as Map)['id'] == e.id)) return;
+    list.add(e.toJson());
     await _persist();
   }
 
-  Map<String, dynamic> get _att => Map<String, dynamic>.from(_store['attendance'] as Map);
-
-  @override
-  Stream<AttendanceDay?> watchDay(String uid, String date) => _watch(() {
-        final m = _att['${uid}_${date.replaceAll('-', '')}'];
-        return m == null ? null : AttendanceDay.fromMap(m as Map);
-      });
-
-  @override
-  Stream<List<AttendanceDay>> watchMonth(String uid, String month) => _watch(() {
-        final list = _att.values
-            .map((e) => AttendanceDay.fromMap(e as Map))
-            .where((d) => d.uid == uid && d.date.startsWith(month))
-            .toList()
-          ..sort((a, b) => b.date.compareTo(a.date));
-        return list;
-      });
-
-  Future<void> _putMark(String uid, String projectId, String date, AttendanceKind kind, AttendanceMark mark) async {
-    await _load();
-    final id = '${uid}_${date.replaceAll('-', '')}';
-    final att = _att;
-    final existing = att[id] == null ? AttendanceDay(uid: uid, projectId: projectId, date: date) : AttendanceDay.fromMap(att[id] as Map);
-    att[id] = _json(existing.merge(kind, mark).toMap());
-    _store['attendance'] = att;
-    await _persist();
-  }
-
-  @override
-  Future<void> saveMark({
-    required UserProfile user,
-    required String projectId,
-    required String date,
-    required AttendanceKind kind,
-    required AttendanceMark mark,
-    required String deviceId,
-  }) =>
-      _putMark(user.uid, projectId, date, kind, mark);
+  // ------------------------------------------------------------------ pengajuan
 
   List<LeaveRequest> get _reqs =>
       (_store['requests'] as List).map((e) => LeaveRequest.fromMap((e as Map)['id'].toString(), e)).toList()
@@ -198,25 +227,10 @@ class DemoRepository implements Repository {
   }
 
   @override
-  Future<LeaveRequest> submitRequest(LeaveRequest draft, {File? photo}) async {
-    await _load();
-    final id = const Uuid().v4();
-    var r = LeaveRequest.fromMap(id, draft.toMap());
-    if (photo != null) {
-      final dir = await getApplicationDocumentsDirectory();
-      final dest = File('${dir.path}/demo_$id.jpg');
-      await photo.copy(dest.path);
-      r = r.copyWith(photoUrl: dest.path);
-    }
-    await _saveReqs([..._reqs, r]);
-    return r;
-  }
+  Stream<List<LeaveRequest>> watchMyRequests(String companyId, String uid) => _watch(() => _reqs.where((r) => r.uid == uid).toList());
 
   @override
-  Stream<List<LeaveRequest>> watchMyRequests(String uid) => _watch(() => _reqs.where((r) => r.uid == uid).toList());
-
-  @override
-  Stream<LeaveRequest?> watchRequest(String id) => _watch(() {
+  Stream<LeaveRequest?> watchRequest(String companyId, String id) => _watch(() {
         for (final r in _reqs) {
           if (r.id == id) return r;
         }
@@ -224,38 +238,97 @@ class DemoRepository implements Repository {
       });
 
   @override
-  Stream<List<LeaveRequest>> watchProjectRequests(String projectId) =>
-      _watch(() => _reqs.where((r) => r.projectId == projectId).toList());
+  Future<LeaveRequest> submitRequest(String companyId, LeaveRequest draft, {Uint8List? photo}) async {
+    await _load();
+    final id = const Uuid().v4();
+    final r = LeaveRequest.fromMap(id, {...draft.toMap(), 'hasPhoto': photo != null, 'createdAt': DateTime.now()});
+    if (photo != null) (_store['photos'] as Map)[id] = base64Encode(photo);
+    await _saveReqs([..._reqs, r]);
+    return r;
+  }
 
   @override
-  Future<void> reviewRequest(LeaveRequest r, bool approve, UserProfile reviewer) async {
+  Future<void> cancelRequest(String companyId, LeaveRequest r) async {
+    await _load();
+    await _saveReqs(_reqs.map((e) => e.id == r.id ? e.copyWith(status: RequestStatus.dibatalkan, reviewedAt: DateTime.now()) : e).toList());
+  }
+
+  @override
+  Future<Uint8List?> loadPhoto(String companyId, String requestId) async {
+    await _load();
+    final data = (_store['photos'] as Map)[requestId];
+    return data is String ? base64Decode(data) : null;
+  }
+
+  // ------------------------------------------------------------------ atasan
+
+  @override
+  Stream<List<LeaveRequest>> watchApprovals(String companyId, String supervisorEid) =>
+      _watch(() => _reqs.where((r) => r.approverId == supervisorEid).toList());
+
+  @override
+  Stream<List<Employee>> watchTeam(String companyId, String supervisorEid) =>
+      _watch(() => supervisorEid == DemoAccounts.supervisorEid
+          ? [DemoAccounts.employee(DemoAccounts.mandorEid), DemoAccounts.employee(DemoAccounts.workerEid)]
+          : const <Employee>[]);
+
+  @override
+  Stream<List<AttendanceEvent>> watchEmployeeDates(String companyId, String employeeId, List<String> dates) =>
+      _watch(() => _events.where((e) => e.employeeId == employeeId && dates.contains(e.date)).toList());
+
+  @override
+  Future<void> reviewRequest(String companyId, LeaveRequest r, bool approve, Person reviewer, {String? note}) async {
     await _load();
     final updated = r.copyWith(
       status: approve ? RequestStatus.disetujui : RequestStatus.ditolak,
       reviewedByName: reviewer.name,
       reviewedAt: DateTime.now(),
+      reviewNote: note,
     );
     await _saveReqs(_reqs.map((e) => e.id == r.id ? updated : e).toList());
-    if (approve && r.type == RequestType.darurat) {
-      final kind = r.attendanceKind ?? AttendanceKind.masuk;
-      final t = r.createdAt;
-      final date = '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
-      await _putMark(
-        r.uid,
-        r.projectId,
-        date,
-        kind,
-        AttendanceMark(
-          time: t,
-          lat: r.lat ?? 0,
-          lng: r.lng ?? 0,
-          accuracy: r.accuracy ?? 0,
-          distance: r.distance ?? 0,
-          inRadius: false,
-          lateMinutes: kind == AttendanceKind.masuk ? lateMinutesFor(t, r.scheduleStart) : 0,
-          source: 'darurat',
-        ),
-      );
-    }
+    if (approve && r.type == RequestType.darurat) await saveEvent(emergencyEvent(companyId, r));
+  }
+
+  // ------------------------------------------------------------------ kru mandor
+
+  List<CrewWorker> _crew(String uid) {
+    final list = ((_store['crew'] as Map)[uid] as List? ?? const [])
+        .map((e) => CrewWorker.fromMap((e as Map)['id'].toString(), e))
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
+  }
+
+  Map _days(String uid) => ((_store['crewDays'] as Map)[uid] ??= <String, dynamic>{}) as Map;
+
+  @override
+  Stream<List<CrewWorker>> watchCrew(String uid) => _watch(() => _crew(uid));
+
+  @override
+  Future<void> saveCrewWorker(String uid, CrewWorker w) async {
+    await _load();
+    final others = _crew(uid).where((x) => x.id != w.id);
+    (_store['crew'] as Map)[uid] = [for (final x in [...others, w]) {...x.toMap(), 'id': x.id}];
+    await _persist();
+  }
+
+  @override
+  Stream<CrewDay?> watchCrewDay(String uid, String date) => _watch(() {
+        final m = _days(uid)[date];
+        return m is Map ? CrewDay.fromMap(date, m) : null;
+      });
+
+  @override
+  Stream<List<CrewDay>> watchCrewDays(String uid, String from, String to) => _watch(() => [
+        for (final e in _days(uid).entries)
+          if (e.value is Map && e.key.toString().compareTo(from) >= 0 && e.key.toString().compareTo(to) <= 0)
+            CrewDay.fromMap(e.key.toString(), e.value as Map),
+      ]);
+
+  @override
+  Future<void> saveCrewDay(String uid, CrewDay d) async {
+    await _load();
+    _days(uid)[d.date] = d.toMap();
+    await _persist();
   }
 }

@@ -1,0 +1,425 @@
+{
+    "schemaVersion":  2,
+    "generatedAt":  "2026-11-05T12:00:00+07:00",
+    "title":  "Design System: Presentia",
+    "extensions":  {
+                       "colorMeta":  {
+                                         "site-teal":  {
+                                                           "role":  "primary",
+                                                           "displayName":  "Site Teal",
+                                                           "canonical":  "#0E6B63",
+                                                           "tonalRamp":  [
+                                                                             "#062F2B",
+                                                                             "#0A524C",
+                                                                             "#0E6B63",
+                                                                             "#2F857C",
+                                                                             "#5EA69E",
+                                                                             "#9BD5CC",
+                                                                             "#E2F0EE",
+                                                                             "#F1F8F7"
+                                                                         ]
+                                                       },
+                                         "site-teal-deep":  {
+                                                                "role":  "primary",
+                                                                "displayName":  "Deep Teal",
+                                                                "canonical":  "#0A524C",
+                                                                "tonalRamp":  [
+                                                                                  "#041F1C",
+                                                                                  "#073A35",
+                                                                                  "#0A524C",
+                                                                                  "#2A6E68",
+                                                                                  "#568F89",
+                                                                                  "#8FB8B3",
+                                                                                  "#D2E5E2",
+                                                                                  "#EDF5F4"
+                                                                              ]
+                                                            },
+                                         "teal-wash":  {
+                                                           "role":  "primary",
+                                                           "displayName":  "Teal Wash",
+                                                           "canonical":  "#E2F0EE"
+                                                       },
+                                         "teal-mist":  {
+                                                           "role":  "primary",
+                                                           "displayName":  "Teal Mist",
+                                                           "canonical":  "#F1F8F7"
+                                                       },
+                                         "teal-rule":  {
+                                                           "role":  "primary",
+                                                           "displayName":  "Teal Rule",
+                                                           "canonical":  "#BFDCD8"
+                                                       },
+                                         "teal-mid":  {
+                                                          "role":  "primary",
+                                                          "displayName":  "Teal Mid",
+                                                          "canonical":  "#4F978F"
+                                                      },
+                                         "ochre-deep":  {
+                                                            "role":  "secondary",
+                                                            "displayName":  "Deep Ochre",
+                                                            "canonical":  "#6D4309"
+                                                        },
+                                         "brick-deep":  {
+                                                            "role":  "tertiary",
+                                                            "displayName":  "Deep Brick",
+                                                            "canonical":  "#A33423"
+                                                        },
+                                         "ochre":  {
+                                                       "role":  "secondary",
+                                                       "displayName":  "Ochre",
+                                                       "canonical":  "#B26A12",
+                                                       "tonalRamp":  [
+                                                                         "#4A2C07",
+                                                                         "#6D4309",
+                                                                         "#B26A12",
+                                                                         "#D08A2E",
+                                                                         "#E2A93B",
+                                                                         "#F4D8A6",
+                                                                         "#FBEAD0",
+                                                                         "#FEF4E4"
+                                                                     ]
+                                                   },
+                                         "ochre-wash":  {
+                                                            "role":  "secondary",
+                                                            "displayName":  "Ochre Wash",
+                                                            "canonical":  "#FEF4E4"
+                                                        },
+                                         "ochre-rule":  {
+                                                            "role":  "secondary",
+                                                            "displayName":  "Ochre Rule",
+                                                            "canonical":  "#F4D8A6"
+                                                        },
+                                         "ochre-bar":  {
+                                                           "role":  "secondary",
+                                                           "displayName":  "Ochre Bar",
+                                                           "canonical":  "#E2A93B"
+                                                       },
+                                         "brick":  {
+                                                       "role":  "tertiary",
+                                                       "displayName":  "Brick",
+                                                       "canonical":  "#C2412D",
+                                                       "tonalRamp":  [
+                                                                         "#4E1A12",
+                                                                         "#86301F",
+                                                                         "#C2412D",
+                                                                         "#D5665A",
+                                                                         "#E59286",
+                                                                         "#F5C6BF",
+                                                                         "#FADAD5",
+                                                                         "#FDECEA"
+                                                                     ]
+                                                   },
+                                         "brick-wash":  {
+                                                            "role":  "tertiary",
+                                                            "displayName":  "Brick Wash",
+                                                            "canonical":  "#FDECEA"
+                                                        },
+                                         "brick-rule":  {
+                                                            "role":  "tertiary",
+                                                            "displayName":  "Brick Rule",
+                                                            "canonical":  "#F5C6BF"
+                                                        },
+                                         "gps-blue":  {
+                                                          "role":  "tertiary",
+                                                          "displayName":  "GPS Blue",
+                                                          "canonical":  "#2F6BE0",
+                                                          "tonalRamp":  [
+                                                                            "#122B5A",
+                                                                            "#1F4A9E",
+                                                                            "#2F6BE0",
+                                                                            "#5A8BE8",
+                                                                            "#8AADEF",
+                                                                            "#C9D8F6",
+                                                                            "#E1EAFB",
+                                                                            "#EEF3FD"
+                                                                        ]
+                                                      },
+                                         "sage-paper":  {
+                                                            "role":  "neutral",
+                                                            "displayName":  "Sage Paper",
+                                                            "canonical":  "#F6F8F7"
+                                                        },
+                                         "surface":  {
+                                                         "role":  "neutral",
+                                                         "displayName":  "Surface",
+                                                         "canonical":  "#FFFFFF"
+                                                     },
+                                         "border":  {
+                                                        "role":  "neutral",
+                                                        "displayName":  "Border",
+                                                        "canonical":  "#E3E9E7"
+                                                    },
+                                         "divider":  {
+                                                         "role":  "neutral",
+                                                         "displayName":  "Divider",
+                                                         "canonical":  "#EDF1F0"
+                                                     },
+                                         "ink":  {
+                                                     "role":  "neutral",
+                                                     "displayName":  "Ink",
+                                                     "canonical":  "#13201E",
+                                                     "tonalRamp":  [
+                                                                       "#13201E",
+                                                                       "#2E3B38",
+                                                                       "#4A5854",
+                                                                       "#66756F",
+                                                                       "#9AA6A2",
+                                                                       "#C4CDCA",
+                                                                       "#E3E9E7",
+                                                                       "#F6F8F7"
+                                                                   ]
+                                                 },
+                                         "ink-muted":  {
+                                                           "role":  "neutral",
+                                                           "displayName":  "Muted Ink",
+                                                           "canonical":  "#66756F"
+                                                       },
+                                         "ink-faint":  {
+                                                           "role":  "neutral",
+                                                           "displayName":  "Faint Ink",
+                                                           "canonical":  "#9AA6A2"
+                                                       },
+                                         "disabled":  {
+                                                          "role":  "neutral",
+                                                          "displayName":  "Disabled",
+                                                          "canonical":  "#E6EBE9"
+                                                      },
+                                         "disabled-ink":  {
+                                                              "role":  "neutral",
+                                                              "displayName":  "Disabled Ink",
+                                                              "canonical":  "#A2ADA9"
+                                                          },
+                                         "leave-blue":  {
+                                                            "role":  "tertiary",
+                                                            "displayName":  "Leave Blue",
+                                                            "canonical":  "#7DA2EA"
+                                                        }
+                                     },
+                       "typographyMeta":  {
+                                              "hero":  {
+                                                           "displayName":  "Hero",
+                                                           "purpose":  "Panel sign-in hero headline on desktop only."
+                                                       },
+                                              "display":  {
+                                                              "displayName":  "Display",
+                                                              "purpose":  "Screen greeting and top-level app titles."
+                                                          },
+                                              "headline":  {
+                                                               "displayName":  "Headline",
+                                                               "purpose":  "App section heroes; panel page titles."
+                                                           },
+                                              "title":  {
+                                                            "displayName":  "Title",
+                                                            "purpose":  "Sheet, dialog and screen-header titles."
+                                                        },
+                                              "title-sm":  {
+                                                               "displayName":  "Title Small",
+                                                               "purpose":  "Card titles, list names, button labels."
+                                                           },
+                                              "body":  {
+                                                           "displayName":  "Body",
+                                                           "purpose":  "Running text in app and panel."
+                                                       },
+                                              "label":  {
+                                                            "displayName":  "Label",
+                                                            "purpose":  "Field labels above inputs; key-value values."
+                                                        },
+                                              "caption":  {
+                                                              "displayName":  "Caption",
+                                                              "purpose":  "Supporting lines and metadata in Muted Ink."
+                                                          },
+                                              "micro":  {
+                                                            "displayName":  "Micro",
+                                                            "purpose":  "Timestamps, footnotes, legends; uppercase section kickers."
+                                                        },
+                                              "code":  {
+                                                           "displayName":  "Code",
+                                                           "purpose":  "Invite code box only."
+                                                       }
+                                          },
+                       "shadows":  [
+                                       {
+                                           "name":  "paper-rest",
+                                           "value":  "0 1px 2px rgba(19, 32, 30, .04)",
+                                           "purpose":  "Panel cards and the active segmented tab; reads as paper on a desk."
+                                       },
+                                       {
+                                           "name":  "dialog",
+                                           "value":  "0 20px 60px rgba(0, 0, 0, .18)",
+                                           "purpose":  "Panel dialogs, over a rgba(19, 32, 30, .45) backdrop."
+                                       },
+                                       {
+                                           "name":  "toast",
+                                           "value":  "0 8px 24px rgba(0, 0, 0, .2)",
+                                           "purpose":  "Panel toasts."
+                                       },
+                                       {
+                                           "name":  "marker-lift",
+                                           "value":  "0 2px 6px rgba(0, 0, 0, .2)",
+                                           "purpose":  "Project marker and map controls."
+                                       }
+                                   ],
+                       "motion":  [
+                                      {
+                                          "name":  "state-quick",
+                                          "value":  "200ms ease",
+                                          "purpose":  "Bottom-bar capsule and toast fade/slide."
+                                      },
+                                      {
+                                          "name":  "chip-swap",
+                                          "value":  "220ms",
+                                          "purpose":  "Liveness instruction chip cross-fade in the viewfinder."
+                                      }
+                                  ],
+                       "breakpoints":  [
+                                           {
+                                               "name":  "panel-sm",
+                                               "value":  "560px"
+                                           },
+                                           {
+                                               "name":  "panel-md",
+                                               "value":  "820px"
+                                           },
+                                           {
+                                               "name":  "panel-lg",
+                                               "value":  "1000px"
+                                           }
+                                       ]
+                   },
+    "components":  [
+                       {
+                           "name":  "Primary Button (app)",
+                           "kind":  "button",
+                           "refersTo":  "button-primary",
+                           "description":  "Full-width 50px action pinned to the bottom of task screens; one per screen.",
+                           "html":  "\u003cbutton class=\"ds-btn-primary\"\u003e\u003csvg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"\u003e\u003cpath d=\"M20 6 9 17l-5-5\"/\u003e\u003c/svg\u003eKonfirmasi Kehadiran\u003c/button\u003e",
+                           "css":  ".ds-btn-primary { display: flex; align-items: center; justify-content: center; gap: 8px; width: 320px; height: 50px; border: 0; border-radius: 10px; background: #0E6B63; color: #fff; font: 600 14.5px Inter, system-ui, sans-serif; cursor: pointer; transition: background .2s; } .ds-btn-primary:hover { background: #0A524C; } .ds-btn-primary:focus-visible { outline: 3px solid #BFDCD8; outline-offset: 2px; } .ds-btn-primary:disabled { background: #E6EBE9; color: #A2ADA9; cursor: default; }"
+                       },
+                       {
+                           "name":  "Secondary Button (app)",
+                           "kind":  "button",
+                           "refersTo":  "button-secondary",
+                           "description":  "Outlined alternative beside a primary action; brick variant for sign-out.",
+                           "html":  "\u003cdiv class=\"ds-col\"\u003e\u003cbutton class=\"ds-btn-secondary\"\u003eTandai semua hadir\u003c/button\u003e\u003cbutton class=\"ds-btn-secondary ds-danger\"\u003eKeluar\u003c/button\u003e\u003c/div\u003e",
+                           "css":  ".ds-col { display: grid; gap: 10px; width: 320px; } .ds-btn-secondary { height: 50px; border: 1px solid #E3E9E7; border-radius: 10px; background: #fff; color: #0E6B63; font: 600 14.5px Inter, system-ui, sans-serif; cursor: pointer; transition: background .2s; } .ds-btn-secondary:hover { background: #F1F8F7; } .ds-btn-secondary:focus-visible { outline: 3px solid #BFDCD8; outline-offset: 2px; } .ds-btn-secondary.ds-danger { background: #FDECEA; border-color: #F5C6BF; color: #C2412D; }"
+                       },
+                       {
+                           "name":  "Panel Buttons",
+                           "kind":  "button",
+                           "refersTo":  "button-panel",
+                           "description":  "Compact 36px desk controls: default, primary and danger.",
+                           "html":  "\u003cdiv class=\"ds-row\"\u003e\u003cbutton class=\"ds-pbtn\"\u003eBatal\u003c/button\u003e\u003cbutton class=\"ds-pbtn ds-primary\"\u003eSimpan perubahan\u003c/button\u003e\u003cbutton class=\"ds-pbtn ds-danger\"\u003eNonaktifkan\u003c/button\u003e\u003c/div\u003e",
+                           "css":  ".ds-row { display: flex; gap: 8px; } .ds-pbtn { height: 36px; padding: 0 14px; border-radius: 9px; border: 1px solid #E3E9E7; background: #fff; color: #13201E; font: 600 13.5px Inter, system-ui, sans-serif; cursor: pointer; } .ds-pbtn:hover { background: #F1F8F7; } .ds-pbtn:focus-visible { outline: none; box-shadow: 0 0 0 3px #E2F0EE; border-color: #0E6B63; } .ds-pbtn.ds-primary { background: #0E6B63; border-color: #0E6B63; color: #fff; } .ds-pbtn.ds-primary:hover { background: #0A524C; } .ds-pbtn.ds-danger { color: #C2412D; border-color: #F5C6BF; } .ds-pbtn.ds-danger:hover { background: #FDECEA; }"
+                       },
+                       {
+                           "name":  "Labelled Field",
+                           "kind":  "input",
+                           "refersTo":  "input",
+                           "description":  "Label above, empty box, help text below. Never a placeholder.",
+                           "html":  "\u003clabel class=\"ds-field\"\u003e\u003cspan class=\"ds-label\"\u003eKode undangan\u003c/span\u003e\u003cinput class=\"ds-input\" /\u003e\u003cspan class=\"ds-help\"\u003e8 huruf/angka. Berlaku 7 hari.\u003c/span\u003e\u003c/label\u003e",
+                           "css":  ".ds-field { display: grid; gap: 6px; width: 320px; font-family: Inter, system-ui, sans-serif; } .ds-label { font-size: 12.5px; font-weight: 600; color: #13201E; } .ds-input { height: 46px; padding: 0 12px; border: 1px solid #E3E9E7; border-radius: 10px; background: #fff; font: 400 13.5px Inter, system-ui, sans-serif; color: #13201E; } .ds-input:focus { outline: none; border: 1.4px solid #0E6B63; } .ds-help { font-size: 11px; color: #9AA6A2; }"
+                       },
+                       {
+                           "name":  "Status Pills",
+                           "kind":  "chip",
+                           "refersTo":  "pill-success",
+                           "description":  "Wash fill with ink text for each state tone.",
+                           "html":  "\u003cdiv class=\"ds-row\"\u003e\u003cspan class=\"ds-pill ds-ok\"\u003eTepat waktu\u003c/span\u003e\u003cspan class=\"ds-pill ds-warn\"\u003eMenunggu\u003c/span\u003e\u003cspan class=\"ds-pill ds-bad\"\u003eDitolak\u003c/span\u003e\u003cspan class=\"ds-pill ds-neu\"\u003eLibur\u003c/span\u003e\u003c/div\u003e",
+                           "css":  ".ds-row { display: flex; gap: 6px; flex-wrap: wrap; } .ds-pill { display: inline-flex; align-items: center; padding: 3.5px 8px; border-radius: 6px; font: 600 11px Inter, system-ui, sans-serif; } .ds-ok { background: #E2F0EE; color: #0E6B63; } .ds-warn { background: #FEF4E4; color: #B26A12; } .ds-bad { background: #FDECEA; color: #C2412D; } .ds-neu { background: #EDF1F0; color: #66756F; }"
+                       },
+                       {
+                           "name":  "Card",
+                           "kind":  "card",
+                           "refersTo":  "card",
+                           "description":  "Flat white card with a hairline border; the highlight variant marks a pending action.",
+                           "html":  "\u003cdiv class=\"ds-stack\"\u003e\u003cdiv class=\"ds-card\"\u003e\u003cdiv class=\"ds-t\"\u003eProyek Prambanan\u003c/div\u003e\u003cdiv class=\"ds-c\"\u003eDalam radius Â· 42 m\u003c/div\u003e\u003c/div\u003e\u003cdiv class=\"ds-card ds-hl\"\u003e\u003cdiv class=\"ds-t\"\u003eAbsensi kru hari ini\u003c/div\u003e\u003cdiv class=\"ds-c\"\u003eBelum dicatat Â· 4 anggota\u003c/div\u003e\u003c/div\u003e\u003c/div\u003e",
+                           "css":  ".ds-stack { display: grid; gap: 10px; width: 320px; font-family: Inter, system-ui, sans-serif; } .ds-card { background: #fff; border: 1px solid #E3E9E7; border-radius: 12px; padding: 14px; cursor: pointer; transition: background .2s; } .ds-card:hover { background: #F1F8F7; } .ds-card.ds-hl { background: #F1F8F7; border-color: #BFDCD8; } .ds-t { font-size: 14px; font-weight: 600; color: #13201E; } .ds-c { font-size: 12px; color: #66756F; margin-top: 2px; }"
+                       },
+                       {
+                           "name":  "Info Banner",
+                           "kind":  "custom",
+                           "refersTo":  "banner-info",
+                           "description":  "Explains a blocked or special state; info, warning and danger tones.",
+                           "html":  "\u003cdiv class=\"ds-stack\"\u003e\u003cdiv class=\"ds-ban\"\u003e\u003cspan class=\"ds-i\"\u003ei\u003c/span\u003e\u003cspan\u003eSetelah masuk, masukkan kode undangan dari admin perusahaan.\u003c/span\u003e\u003c/div\u003e\u003cdiv class=\"ds-ban ds-w\"\u003e\u003cspan class=\"ds-i\"\u003e!\u003c/span\u003e\u003cspan\u003eTidak ada koneksi. Presensi tetap disimpan di perangkat.\u003c/span\u003e\u003c/div\u003e\u003c/div\u003e",
+                           "css":  ".ds-stack { display: grid; gap: 10px; width: 320px; } .ds-ban { display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: #F1F8F7; border: 1px solid #BFDCD8; color: #13201E; font: 400 12px/1.45 Inter, system-ui, sans-serif; } .ds-i { flex: none; width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid #0E6B63; color: #0E6B63; font-size: 11px; font-weight: 700; display: grid; place-items: center; } .ds-ban.ds-w { background: #FEF4E4; border-color: #F4D8A6; color: #B26A12; } .ds-ban.ds-w .ds-i { border-color: #B26A12; color: #B26A12; }"
+                       },
+                       {
+                           "name":  "App Bottom Bar",
+                           "kind":  "nav",
+                           "refersTo":  "nav-item-active",
+                           "description":  "Four-item bottom navigation; active item sits in a Teal Wash capsule.",
+                           "html":  "\u003cnav class=\"ds-bar\"\u003e\u003ca class=\"ds-it ds-on\"\u003e\u003csvg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003e\u003cpath d=\"M12 3 3 10v11h6v-6h6v6h6V10z\"/\u003e\u003c/svg\u003e\u003c/a\u003e\u003ca class=\"ds-it\"\u003e\u003csvg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\u003e\u003cpath d=\"M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4\"/\u003e\u003c/svg\u003e\u003c/a\u003e\u003ca class=\"ds-it\"\u003e\u003csvg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\u003e\u003cpath d=\"M5 20V10M12 20V4M19 20v-7\"/\u003e\u003c/svg\u003e\u003c/a\u003e\u003ca class=\"ds-it\"\u003e\u003csvg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\u003e\u003ccircle cx=\"12\" cy=\"8\" r=\"4\"/\u003e\u003cpath d=\"M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6\"/\u003e\u003c/svg\u003e\u003c/a\u003e\u003c/nav\u003e",
+                           "css":  ".ds-bar { display: flex; width: 360px; height: 62px; background: #fff; border-top: 1px solid #E3E9E7; } .ds-it { flex: 1; display: grid; place-items: center; color: #9AA6A2; cursor: pointer; } .ds-it \u003e svg { box-sizing: content-box; padding: 6px 13px; border-radius: 10px; transition: background .2s; } .ds-it:hover \u003e svg { background: #F1F8F7; } .ds-it.ds-on { color: #0E6B63; } .ds-it.ds-on \u003e svg { background: #E2F0EE; }"
+                       },
+                       {
+                           "name":  "Invite Code",
+                           "kind":  "custom",
+                           "refersTo":  "card",
+                           "description":  "Monospace code in a dashed teal box, ready to copy or send over WhatsApp.",
+                           "html":  "\u003cdiv class=\"ds-code\"\u003eK7QM-3XPA\u003c/div\u003e",
+                           "css":  ".ds-code { width: 280px; font: 700 26px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 3px; color: #0E6B63; background: #F1F8F7; border: 1px dashed #BFDCD8; border-radius: 12px; padding: 16px; text-align: center; }"
+                       }
+                   ],
+    "narrative":  {
+                      "northStar":  "The Site Clipboard",
+                      "overview":  "Presentia is the tool a site worker reaches for twice a day and an HR admin keeps open all morning. Like a good clipboard on a construction site, it is tidy, dependable and plain on purpose: one sheet, one pen colour, clear ticks and crosses. The mood is calm, practical and trustworthy. Trust comes from clarity, not from decoration: a worker should know in one glance whether they are inside the radius, whether today\u0027s attendance is complete and whether their request is still waiting.\n\nThe system has two densities sharing one palette and one typeface. The mobile app (Flutter) is sturdy and glove-friendly: full-width 50px buttons, cards with generous padding, one primary action pinned to the bottom of the screen. The web panel (panel/) is the records desk: the same teal, ink and status colours at a compact scale, with 36px controls, tables and dialogs for people working at a desk. Everything sits on a pale sage paper background with white cards and hairline borders. Depth is almost absent.\n\nThe user-facing language is Indonesian, and the interface reads like a well-run site office: short labels, sentence case, no exclamation-mark marketing. The camera viewfinder is the one place where the screen turns dark, because it shows the live camera and nothing else.",
+                      "keyCharacteristics":  [
+                                                 "One accent (Site Teal) on a pale sage background; status colours (ochre, brick) only for state.",
+                                                 "Flat white cards with a 1px border; shadows only on overlays.",
+                                                 "Inter throughout, in a tight scale from 11px to 24px.",
+                                                 "Sturdy full-width buttons in the app; compact 36px controls in the panel.",
+                                                 "Labels sit above fields; text boxes are never prefilled with hints."
+                                             ],
+                      "rules":  [
+                                    {
+                                        "name":  "The One Pen Rule",
+                                        "body":  "Site Teal is the only colour that means \"act\". Ochre and brick describe state; they never become a primary button colour, except the solid brick button for a confirmed destructive action in a panel dialog.",
+                                        "section":  "colors"
+                                    },
+                                    {
+                                        "name":  "The Wash-Rule-Ink Triad",
+                                        "body":  "Every status colour comes as a set: a wash for the fill, a rule for the border and the full colour for text and icon. Never put full-strength status colour behind text. Small text on a wash uses the deep variant (Deep Ochre, Deep Brick) so it passes 4.5:1.",
+                                        "section":  "colors"
+                                    },
+                                    {
+                                        "name":  "The Severity Ladder",
+                                        "body":  "On operational screens, brick means \"this blocks attendance\", ochre means \"this needs someone to act\", and a neutral Muted Ink icon means \"worth knowing\". Every coloured cue also carries a word or a number, so colour is never the only signal.",
+                                        "section":  "colors"
+                                    },
+                                    {
+                                        "name":  "The Label-Above Rule",
+                                        "body":  "Every text field has its label as separate text above it. No hint text, placeholder, floating label or prefilled example inside any text box, in the app or the panel. Edit forms may show the current saved value.",
+                                        "section":  "typography"
+                                    },
+                                    {
+                                        "name":  "The Tabular Count Rule",
+                                        "body":  "Numbers in panel tables are right-aligned with tabular figures, so columns of hours and days line up.",
+                                        "section":  "typography"
+                                    },
+                                    {
+                                        "name":  "The Flat-Clipboard Rule",
+                                        "body":  "If it sits on the page, it gets a border, not a shadow. Only overlays that cover the page may cast one.",
+                                        "section":  "elevation"
+                                    }
+                                ],
+                      "dos":  [
+                                  "Do use Site Teal (#0E6B63) as the only action colour, and keep one primary button per screen, pinned to the bottom action area in the app.",
+                                  "Do separate surfaces with Sage Paper behind white cards and a 1px Border (#E3E9E7).",
+                                  "Do express every state with its wash, rule and ink triad (e.g. Ochre Wash #FEF4E4, Ochre Rule #F4D8A6, Ochre #B26A12).",
+                                  "Do put field labels above inputs as separate text, and keep text boxes empty until the user types.",
+                                  "Do keep app tap targets at least 48px, with full-width 50px buttons for primary actions.",
+                                  "Do use Inter for everything except the monospace invite code.",
+                                  "Do keep the CARTO + OpenStreetMap attribution visible on every map."
+                              ],
+                      "donts":  [
+                                    "Don\u0027t add hint text, placeholders, floating labels or prefilled examples to any text box, in the app or the panel.",
+                                    "Don\u0027t put anything inside the camera viewfinder except the live preview and its frame: no worker photo, illustration or vector of a person.",
+                                    "Don\u0027t add record, capture or start buttons to face registration; it runs automatically.",
+                                    "Don\u0027t add shadows to cards or buttons that sit on the page; only dialogs, toasts and map controls cast shadows.",
+                                    "Don\u0027t use ochre or brick as a primary button fill, or GPS Blue for anything except the worker\u0027s position.",
+                                    "Don\u0027t introduce a second typeface, a dark theme, gradients on controls or decorative illustration on working screens.",
+                                    "Don\u0027t show supervisor or mandor features (Persetujuan, Tim saya, Kru Saya) to employees who aren\u0027t supervisors or mandors.",
+                                    "Don\u0027t add debug, test or developer controls to the app; the panel\u0027s \"emulator\" badge appears only on localhost."
+                                ]
+                  }
+}

@@ -12,25 +12,15 @@ import 'home_screen.dart';
 import 'profile_screen.dart';
 import 'request_status_screen.dart';
 
-/// Alasan tombol presensi tidak dapat dipakai saat ini (null = boleh).
-String? attendanceBlockReason(Session s) {
-  if (s.leaveToday != null) return 'Anda tercatat ${s.leaveToday!.title.toLowerCase()} hari ini.';
-  if (s.nextKind == null) return 'Presensi hari ini sudah lengkap.';
-  if (s.pendingEmergencyToday != null) return 'Absen Darurat Anda sedang ditinjau Mandor.';
-  if (s.locState != LocState.ok) return 'Aktifkan izin lokasi untuk melakukan presensi.';
-  if (s.position == null || s.project == null) return 'Sedang mencari lokasi Anda…';
-  if (!s.inRadius) return 'Anda di luar radius proyek. Gunakan Absen Darurat bila ada kendala.';
-  return null;
-}
-
-void startAttendance(BuildContext context) {
+/// Memulai presensi (masuk / pindah / pulang). Tanpa [action], memakai aksi utama saat ini.
+void startAttendance(BuildContext context, [AttendanceAction? action]) {
   final s = context.read<Session>();
-  final reason = attendanceBlockReason(s);
-  if (reason != null) {
-    showSnack(context, reason);
+  final a = action ?? s.nextAction;
+  if (a == null) {
+    showSnack(context, s.blockReason ?? 'Presensi belum bisa dilakukan.');
     return;
   }
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => FaceScanScreen(kind: s.nextKind!)));
+  Navigator.of(context).push(MaterialPageRoute(builder: (_) => FaceScanScreen(action: a)));
 }
 
 void startEmergency(BuildContext context) {
@@ -40,12 +30,21 @@ void startEmergency(BuildContext context) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => RequestStatusScreen(request: pending)));
     return;
   }
+  final e = s.employee;
+  if (e == null) return;
+  if (e.policy == AttendancePolicy.none) {
+    showSnack(context, 'Presensi tidak diwajibkan untuk Anda.');
+    return;
+  }
+  if (e.policy == AttendancePolicy.flexible) {
+    showSnack(context, 'Kebijakan presensi Anda fleksibel: absen biasa bisa dilakukan dari mana saja.');
+    return;
+  }
   if (s.leaveToday != null) {
     showSnack(context, 'Anda tercatat ${s.leaveToday!.title.toLowerCase()} hari ini.');
     return;
   }
-  final kind = s.nextKind;
-  if (kind == null) {
+  if (s.currentShift == null && s.todayShift != null) {
     showSnack(context, 'Presensi hari ini sudah lengkap.');
     return;
   }
@@ -53,11 +52,11 @@ void startEmergency(BuildContext context) {
     showSnack(context, 'Lokasi Anda dibutuhkan untuk Absen Darurat.');
     return;
   }
-  if (s.inRadius) {
-    showSnack(context, 'Anda berada dalam radius proyek. Gunakan ${kind.label} biasa.');
+  if (s.projectHere() != null) {
+    showSnack(context, 'Anda berada dalam radius lokasi kerja. Gunakan presensi biasa.');
     return;
   }
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmergencyScreen(kind: kind)));
+  Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmergencyScreen(kind: s.emergencyKind)));
 }
 
 class MainShell extends StatefulWidget {
@@ -68,7 +67,7 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
-  int _tab = 0; // 0 beranda, 2 riwayat, 3 profil (1 = aksi scan)
+  int _tab = 0; // 0 beranda, 1 riwayat, 2 profil (presensi dimulai dari tombol di Beranda)
 
   @override
   void initState() {
@@ -87,24 +86,16 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) context.read<Session>().onResume();
   }
 
-  void _select(int i) {
-    if (i == 1) {
-      startAttendance(context);
-      return;
-    }
-    setState(() => _tab = i);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final index = switch (_tab) { 2 => 1, 3 => 2, _ => 0 };
+    final badge = context.select<Session, int>((s) => s.pendingApprovals);
     return Scaffold(
-      body: IndexedStack(index: index, children: [
-        HomeScreen(onOpenProfile: () => setState(() => _tab = 3)),
+      body: IndexedStack(index: _tab, children: [
+        HomeScreen(onOpenProfile: () => setState(() => _tab = 2)),
         const HistoryScreen(),
         const ProfileScreen(),
       ]),
-      bottomNavigationBar: _BottomBar(current: _tab, onTap: _select),
+      bottomNavigationBar: _BottomBar(current: _tab, onTap: (i) => setState(() => _tab = i), profileBadge: badge),
     );
   }
 }
@@ -112,11 +103,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 class _BottomBar extends StatelessWidget {
   final int current;
   final ValueChanged<int> onTap;
-  const _BottomBar({required this.current, required this.onTap});
+  final int profileBadge;
+  const _BottomBar({required this.current, required this.onTap, this.profileBadge = 0});
 
   static const _icons = [
     (Icons.home_outlined, Icons.home_rounded, 'Beranda'),
-    (Icons.center_focus_weak_rounded, Icons.center_focus_strong_rounded, 'Scan'),
     (Icons.insert_chart_outlined_rounded, Icons.insert_chart_rounded, 'Riwayat'),
     (Icons.person_outline_rounded, Icons.person_rounded, 'Profil'),
   ];
@@ -136,20 +127,32 @@ class _BottomBar extends StatelessWidget {
               child: InkWell(
                 onTap: () => onTap(i),
                 child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    width: 48,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: current == i ? AppColors.primarySoft : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 48,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: current == i ? AppColors.primarySoft : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        current == i ? _icons[i].$2 : _icons[i].$1,
+                        size: 22,
+                        color: current == i ? AppColors.primary : AppColors.textFaint,
+                      ),
                     ),
-                    child: Icon(
-                      current == i ? _icons[i].$2 : _icons[i].$1,
-                      size: 22,
-                      color: current == i ? AppColors.primary : AppColors.textFaint,
-                    ),
-                  ),
+                    if (i == 2 && profileBadge > 0)
+                      Positioned(
+                        right: 4,
+                        top: -2,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(color: AppColors.amber, borderRadius: BorderRadius.circular(9), border: Border.all(color: Colors.white, width: 1.5)),
+                          child: Text('$profileBadge', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white)),
+                        ),
+                      ),
+                  ]),
                 ),
               ),
             ),
@@ -157,8 +160,4 @@ class _BottomBar extends StatelessWidget {
       ]),
     );
   }
-}
-
-extension AttendanceKindLabel on AttendanceKind {
-  String get short => this == AttendanceKind.masuk ? 'Masuk' : 'Pulang';
 }

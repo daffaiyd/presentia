@@ -1,10 +1,20 @@
 # Presentia
 
-Smart attendance app for construction workers — Flutter + Firebase, on-device face recognition with liveness detection, GPS geofence on OpenStreetMap.
+Face-verified attendance for construction contractors. Flutter app for employees, a web panel for
+company admins, and Firebase (Auth + Firestore + Hosting, free Spark plan) behind both.
 
-## 1. First-time setup (Windows)
+- Any contractor can sign up in the web panel, create its company, add projects and employees, and invite
+  them with a code.
+- Employees register in the app with Google or email, enter the code, and check in with face
+  verification (liveness + on-device matching) and GPS geofencing.
+- Supervisors approve their team's requests in the app.
 
-Requirements: Flutter SDK (3.24 or newer), Android Studio / Android SDK, a real Android phone with a front camera (face recognition does not work on emulators without a camera).
+The full design (roles, data model, flows, rules) is in [docs/DESIGN.md](docs/DESIGN.md).
+
+## 1. Mobile app — first-time setup (Windows)
+
+Requirements: Flutter SDK (3.24 or newer), Android Studio / Android SDK, and a real Android phone with a
+front camera (face recognition does not work on emulators without a camera).
 
 ```powershell
 cd C:\Projects\presentia
@@ -12,109 +22,125 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1
 flutter run
 ```
 
-`setup.ps1` generates the `android/` and `ios/` folders, installs the manifest (camera + location permissions, portrait lock), sets `minSdk 26`, and runs `flutter pub get`.
+`setup.ps1` does the following:
+- generates the `android/` and `ios/` folders;
+- installs the manifest (camera and location permissions, portrait lock);
+- sets `minSdk 26` and NDK 28.2, and pins JVM 17;
+- runs `flutter pub get`.
 
-iOS (needs a Mac): after setup, set `platform :ios, '15.5'` in `ios/Podfile` (required by ML Kit), then `cd ios && pod install`.
+`android/app/google-services.json` isn't in Git. Download it from Firebase Console → Project settings →
+Your apps → Android, or run `flutterfire configure --project=presentia-app-zpkqm`.
 
-## 2. Demo accounts (work without Firebase)
+iOS (needs a Mac): after setup, set `platform :ios, '15.5'` in `ios/Podfile` (required by ML Kit), then
+run `cd ios && pod install`.
 
-| ID Pekerja    | Password  | Role    |
-|---------------|-----------|---------|
-| `DEMO`        | `demo123` | Pekerja |
-| `DEMO-MANDOR` | `demo123` | Mandor  |
+### Demo accounts (work without Firebase)
+
+Type these into the **Email** field on the login screen:
+
+| Email         | Password  | Role                       |
+|---------------|-----------|----------------------------|
+| `DEMO`        | `demo123` | Employee (supervisor: Atasan Demo) |
+| `DEMO-ATASAN` | `demo123` | Supervisor of `DEMO` and `DEMO-MANDOR` |
+| `DEMO-MANDOR` | `demo123` | Mandor with a sample crew of four (Kru Saya); supervisor: Atasan Demo |
 
 Demo accounts:
-- skip face registration on first login (the attendance scan still runs liveness, without face matching),
-- have the geofence centre always at the phone's current location,
-- store everything **only on the phone** (no database). Both demo accounts share the same local data, so a `DEMO` emergency request can be reviewed by logging in as `DEMO-MANDOR` on the same phone.
+- skip face registration (the attendance scan still runs liveness, without face matching);
+- always have the project centre at the phone's current location;
+- store everything **only on the phone**. The demo accounts share the same local data, so a `DEMO` request
+  can be approved by logging in as `DEMO-ATASAN` on the same phone.
 
-## 3. Connecting Firebase (real accounts)
+## 2. Firebase project
 
-1. Create a Firebase project. Enable **Authentication → Email/Password**, **Cloud Firestore**, and **Storage**.
-2. In the project folder:
-   ```powershell
-   dart pub global activate flutterfire_cli
-   flutterfire configure --platforms=android,ios
-   ```
-   This overwrites `lib/firebase_options.dart`.
-3. Deploy the security rules:
-   ```powershell
-   npm install -g firebase-tools
-   firebase login
-   firebase use --add
-   firebase deploy --only firestore:rules,storage
-   ```
-4. Create projects and worker accounts (admin tool, runs on your PC, not in the app):
-   - Firebase Console → Project settings → Service accounts → *Generate new private key* → save as `tools/seed/service-account.json`
-   - Edit `tools/seed/seed-data.json` (projects, workers, passwords, roles `pekerja` / `mandor` / `admin`)
-   ```powershell
-   cd tools\seed
-   npm install
-   node seed.js
-   ```
-   Workers log in with their **ID Pekerja** or **Nomor HP** and password.
+The project is `presentia-app-zpkqm` (Firestore in `asia-southeast2`, Jakarta). Setup steps that are done
+once:
 
-### Admin-only operations (not available in the app, by design)
-
-**Admin panel (web):** add, edit, deactivate and delete accounts, change passwords, release a device binding and reset a face. It runs only on the admin's PC, uses the same `service-account.json`, and listens on `127.0.0.1` only.
-```powershell
-cd tools\seed
-npm run admin          # opens http://127.0.0.1:8787 (Ctrl+C to stop)
-```
-Deleting an account removes its login and profile but keeps its attendance and request history. Use **Nonaktifkan** to block an account temporarily. New projects are still added through `seed-data.json` + `node seed.js`.
-
-**Admin panel in Docker** (`tools/seed/Dockerfile`, `tools/seed/docker-compose.yml`), e.g. on a home server reached over Tailscale:
-
-1. Clone the repo on the server. Put a service-account key in `tools/seed/service-account.json` (Firebase Console → Service accounts → *Generate new private key*). On Linux, make it readable by uid 1000, the container's `node` user:
+1. **Sign-in methods:** in Firebase Console → Authentication → Sign-in method, enable **Email/Password** and
+   **Google**.
+2. **Google sign-in on Android:** register the signing key's SHA-1 for the Android app
+   `id.presentia.presentia`. For the debug key on this PC:
    ```bash
-   sudo chown 1000 service-account.json && chmod 600 service-account.json
+   firebase apps:android:sha:create 1:183681052738:android:3633d0d4afd64a112c3ddb 6F:E8:CC:AD:69:25:5B:55:4B:1A:66:3A:EB:D3:45:98:A1:78:80:A1 --project presentia-app-zpkqm
    ```
-2. Copy `tools/seed/.env.example` to `tools/seed/.env` and set `ADMIN_PASSWORD` (at least 10 characters; `openssl rand -base64 18` makes a good one).
-3. Start it:
+   Release builds need their own key's SHA-1 too. Afterwards, download `google-services.json` again.
+3. **Deploy the security rules, the admins index and the web panel:**
    ```bash
-   cd tools/seed
-   docker compose up -d --build
+   firebase deploy --only firestore,hosting --project presentia-app-zpkqm
    ```
-4. Open `http://<server's Tailscale IP>:8787` and sign in with that password. Logins and every change are in `docker compose logs admin`.
+   The panel is then live at https://presentia-app-zpkqm.web.app.
 
-How the credentials and access are handled:
-- **Service-account key:** it is **never in the image**. `.dockerignore` only lets the panel's own files into the build, and the key is mounted read-only at runtime as a Compose secret. If the key leaks, delete it in the console under *Service accounts → Manage service account permissions → Keys* and generate a new one.
-- **Admin password:** it lives only in `tools/seed/.env` on the server, which is gitignored.
-  - A session lasts 12 hours.
-  - After 5 wrong passwords, logins are blocked for 15 minutes.
-  - The panel refuses to start on a network address without a password.
-- **Port 8787:** it is open on every interface of the server, so devices on the same LAN can reach the login page too. Use the Tailscale IP when you're away from home: plain HTTP over the LAN isn't encrypted, but traffic through Tailscale is.
+## 3. Web panel (company admins)
 
-The same operations from the command line:
-```powershell
-node seed.js reset-device PKJ-0248     # release device binding (lost / broken phone)
-node seed.js reset-face PKJ-0248       # allow face re-registration (new phone or reinstall)
-node seed.js set-password PKJ-0248 NewPass123
+The panel is a static single-page app in [`panel/`](panel/) that uses the Firebase JS SDK. It has no server
+and no service-account key: every action is checked by `firestore.rules`.
+
+- **Masuk / Daftar:** sign in with Google or email + password, with a forgotten-password email.
+- **Getting started:** create a company (you become its **owner**), or join one with an **admin code**
+  from its owner. One account can manage several companies.
+- **Ringkasan:** who is on site now, per project; requests waiting for an admin; employees without a
+  supervisor, without a project, or not yet using the app.
+- **Karyawan:**
+  - add and edit employees (job title, supervisor, projects, attendance policy, schedule, work days);
+  - **invite codes**, which you can copy or send over WhatsApp;
+  - reset device, reset face, unlink account, deactivate.
+- **Proyek:** projects and offices with a map, address search, radius, period and the employees assigned
+  to each.
+- **Pengajuan:** every request in the company. Admins can approve, reject or cancel any of them;
+  approving emergency attendance records it.
+- **Rekap:** the monthly recap per employee (present, absent, late, early leave, approved overtime,
+  leave, sick, emergency, no check-out), a per-day breakdown, and an **Excel export**.
+- **Perusahaan:** the company profile and overtime threshold; admins and admin codes (owner only).
+
+To run the panel locally against the emulators (it detects `localhost` automatically):
+
+```bash
+firebase emulators:start --only auth,firestore,hosting --project demo-presentia
 ```
 
-## How it works
+Then open http://localhost:5000.
 
-**Login & device binding** — the first phone an account logs in on is bound to it (`users/{uid}.deviceId`). Logging in from another phone is refused. The app has no unbind/rebind option; Firestore rules also block workers from changing it.
+## 4. How it works
 
-**Face registration ("Kenali wajah Anda")** — runs automatically right after the first login, no buttons. The camera watches for three natural movements (look straight → blink → turn head) and captures a face sample after each one. The 3 samples are turned into 192-dim MobileFaceNet vectors and stored **only on the phone** (encrypted secure storage). Nothing about the face is uploaded.
+- **Accounts and invites.** An account belongs to the person, and an employee record belongs to the
+  company. The admin creates the record and an 8-character invite code that expires after 7 days and works
+  once. The employee enters the code in the app, which links the account and **binds the phone** in one
+  write. An admin can unlink the account later; the person keeps their account and their past attendance
+  history.
+- **Face registration ("Kenali wajah Anda").** This runs automatically after linking, with no buttons. The
+  camera watches for three natural movements (look straight → blink → turn head) and captures a face sample
+  after each one. The samples become 192-dim MobileFaceNet vectors, stored **only on the phone** (encrypted
+  secure storage). Nothing about the face is uploaded.
+- **Attendance.**
+  - A random liveness challenge (blink + turn or smile) is followed by face matching (cosine ≥ 0.62,
+    `kFaceMatchThreshold` in `lib/services/face_engine.dart`).
+  - **Masuk** (check in) requires being inside the radius of one of your assigned projects, unless your
+    policy is *flexible*.
+  - **Pindah** (switch site) checks you out of one site and into another in a single step.
+  - **Pulang** (check out) ends the shift. If it's more than the company's threshold after your scheduled
+    end, the app offers to send an **overtime request** to your supervisor.
+  - Mock locations are refused, night shifts are supported, and lateness is measured at the first check-in.
+- **Offline.** Check-ins without a connection are saved on the phone (Riwayat → Presensi Offline) and
+  uploaded later under the same ID, so they are never duplicated.
+- **Requests.** Izin, Sakit, Absen Darurat (outside every radius) and Lembur go to the employee's
+  supervisor, who approves them in **Profil → Persetujuan** and sees the team in **Tim saya**. Without a
+  supervisor, requests go to the admins in the web panel. Photo attachments are compressed on the phone
+  and stored in Firestore, so Firebase Storage isn't needed.
 
-**Attendance ("Scan Wajah")** — a random liveness challenge (blink + turn or smile) defeats photos/video replays, then the face is matched against the stored vectors (cosine ≥ 0.62, `kFaceMatchThreshold` in `lib/services/face_engine.dart`). Location must be inside the project radius and not a mock location. Late minutes are calculated from the worker's schedule.
+## 5. Tests
 
-**Offline** — if there is no connection, attendance is saved on the phone (Riwayat → Presensi Offline) and synced automatically when the connection returns, or with *Sinkronkan*.
+```bash
+flutter test
+cd tests/rules && npm install && npm test
+```
 
-**Absen Darurat** — when outside the radius, the worker sends a reason + GPS position (face verified first). The mandor reviews it on a map; approving records the attendance at the submission time.
+`flutter test` covers the attendance logic. `npm test` runs 25 Firestore rules tests in the emulator.
 
-**Mode Mandor & Admin** — only shown to accounts with role `mandor` or `admin`: drag the map to set the project centre, adjust radius (50–300 m), review emergency and leave requests.
+## Legacy tools (first, single-company version)
 
-## Data model (Firestore)
-
-| Collection | Contents |
-|---|---|
-| `loginIndex/{ID or phone}` | `{email}` used to resolve the login identifier |
-| `users/{uid}` | name, workerId, phone, role, position, company, projectId, mandorName, schedule, deviceId, faceRegistered |
-| `projects/{id}` | name, address, lat, lng, radius |
-| `attendance/{uid_yyyyMMdd}` | checkIn / checkOut (time, lat, lng, distance, accuracy, lateMinutes, source) |
-| `requests/{id}` | izin / sakit / darurat requests and their review status |
+[`tools/seed/`](tools/seed/) holds the first version's admin tools: `seed.js` and the Node/Docker admin
+panel that uses a service-account key. They manage the old data model (`loginIndex`, root `projects`,
+`attendance`, `requests`), which the new app and rules no longer use. They're kept for reference only;
+manage companies through the web panel instead.
 
 ## Credits
 - Face embedding model: MobileFaceNet TFLite from [FaceRecognitionAuth](https://github.com/MCarlomagno/FaceRecognitionAuth) (BSD-3-Clause, see `assets/models/MOBILEFACENET_LICENSE.txt`).

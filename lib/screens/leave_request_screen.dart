@@ -1,6 +1,6 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
@@ -20,15 +20,30 @@ class LeaveRequestScreen extends StatefulWidget {
   State<LeaveRequestScreen> createState() => _LeaveRequestScreenState();
 }
 
+/// Foto dikecilkan di perangkat agar muat di Firestore (batas aturan ±350 KB).
+Uint8List? compressPhoto(Uint8List bytes) {
+  const maxBytes = 340 * 1024;
+  if (bytes.length <= maxBytes) return bytes;
+  final decoded = img.decodeImage(bytes);
+  if (decoded == null) return null;
+  var image = decoded;
+  for (final (width, quality) in [(1280, 70), (1080, 60), (900, 55), (720, 50), (600, 45)]) {
+    if (image.width > width) image = img.copyResize(decoded, width: width);
+    final out = Uint8List.fromList(img.encodeJpg(image, quality: quality));
+    if (out.length <= maxBytes) return out;
+  }
+  return null;
+}
+
 class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
-  static const _maxPhotoBytes = 5 * 1024 * 1024;
+  static const _maxPhotoBytes = 10 * 1024 * 1024;
 
   // sakit | keluarga | tugas_luar
   String _kind = 'keluarga';
   late DateTime _start;
   late DateTime _end;
   final _reason = TextEditingController();
-  File? _photo;
+  Uint8List? _photo;
   String? _photoName;
   String? _reasonError;
   bool _sending = false;
@@ -90,12 +105,11 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
     );
     if (source == null) return;
     try {
-      final x = await ImagePicker().pickImage(source: source, maxWidth: 2000, imageQuality: 85);
+      final x = await ImagePicker().pickImage(source: source, maxWidth: 1280, imageQuality: 70);
       if (x == null) return;
-      final f = File(x.path);
-      final size = await f.length();
-      if (size > _maxPhotoBytes) {
-        if (mounted) showSnack(context, 'Ukuran foto melebihi 5 MB.');
+      final raw = await x.readAsBytes();
+      if (raw.length > _maxPhotoBytes) {
+        if (mounted) showSnack(context, 'Ukuran foto melebihi 10 MB.');
         return;
       }
       final lower = x.name.toLowerCase();
@@ -103,9 +117,14 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
         if (mounted) showSnack(context, 'Format foto harus JPG atau PNG.');
         return;
       }
+      final small = await compute(compressPhoto, raw);
+      if (small == null) {
+        if (mounted) showSnack(context, 'Foto tidak bisa diproses. Coba foto lain.');
+        return;
+      }
       setState(() {
-        _photo = f;
-        _photoName = x.name;
+        _photo = small;
+        _photoName = x.name.replaceAll(RegExp(r'\.(png|jpeg)$', caseSensitive: false), '.jpg');
       });
     } catch (_) {
       if (mounted) showSnack(context, 'Tidak dapat membuka kamera atau galeri.');
@@ -123,27 +142,14 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
       _sending = true;
     });
     final s = context.read<Session>();
-    final u = s.user!;
-    final p = s.project;
     try {
-      final draft = LeaveRequest(
-        id: '',
+      final draft = s.draft(
         type: _kind == 'sakit' ? RequestType.sakit : RequestType.izin,
         category: _kind == 'sakit' ? null : _kind,
-        uid: u.uid,
-        workerName: u.name,
-        workerId: u.workerId,
-        workerPosition: u.position,
-        projectId: u.projectId,
-        projectName: p?.name ?? '',
-        mandorName: u.mandorName,
         startDate: _start,
         endDate: _end,
         reason: text,
         photoName: _photoName,
-        status: RequestStatus.menunggu,
-        createdAt: DateTime.now(),
-        scheduleStart: u.scheduleStart,
       );
       final r = await s.submitRequest(draft, photo: _photo);
       if (!mounted) return;
@@ -163,7 +169,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
-          ScreenHeader(title: 'Pengajuan Izin', subtitle: s.project?.name ?? ''),
+          ScreenHeader(title: 'Pengajuan Izin', subtitle: 'Ditinjau ${s.employee?.supervisorName ?? 'admin perusahaan'}'),
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
               const Text('Keperluan Izin', style: T.label),
@@ -268,7 +274,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
             const SizedBox(height: 6),
             Text('Ambil atau pilih foto', style: T.label.copyWith(color: AppColors.primary)),
             const SizedBox(height: 2),
-            const Text('JPG / PNG · Maks. 5 MB', style: T.tiny),
+            const Text('JPG / PNG · dikecilkan otomatis', style: T.tiny),
           ]),
         ),
       );
@@ -276,7 +282,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
   Widget _photoPreview() => AppCard(
         padding: const EdgeInsets.all(8),
         child: Row(children: [
-          ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(_photo!, width: 56, height: 56, fit: BoxFit.cover)),
+          ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(_photo!, width: 56, height: 56, fit: BoxFit.cover)),
           const SizedBox(width: 10),
           Expanded(child: Text(_photoName ?? 'Foto pendukung', style: T.label, maxLines: 1, overflow: TextOverflow.ellipsis)),
           IconButton(

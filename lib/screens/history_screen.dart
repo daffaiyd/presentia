@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../core/formatters.dart';
 import '../core/theme.dart';
 import '../data/session.dart';
+import '../models/attendance.dart';
 import '../models/models.dart';
 import '../widgets/common.dart';
 import 'history_detail_screens.dart';
@@ -28,9 +29,7 @@ Future<DateTime?> pickMonth(BuildContext context, DateTime current) {
               for (final m in months)
                 ListTile(
                   title: Text(Fmt.monthYear(m), style: T.title),
-                  trailing: (m.year == current.year && m.month == current.month)
-                      ? const Icon(Icons.check_rounded, color: AppColors.primary)
-                      : null,
+                  trailing: (m.year == current.year && m.month == current.month) ? const Icon(Icons.check_rounded, color: AppColors.primary) : null,
                   onTap: () => Navigator.pop(c, m),
                 ),
             ]),
@@ -67,6 +66,13 @@ class MonthButton extends StatelessWidget {
 
 bool inMonth(DateTime d, DateTime month) => d.year == month.year && d.month == month.month;
 
+/// Kejadian bulan ini dari server digabung dengan catatan offline yang belum terkirim.
+List<Shift> monthShifts(Session s, List<AttendanceEvent> server, DateTime month) {
+  final key = Fmt.monthKey(month);
+  final ids = server.map((e) => e.id).toSet();
+  return buildShifts([...server, ...s.pending.where((e) => e.month == key && !ids.contains(e.id))]);
+}
+
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
 
@@ -76,14 +82,14 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
-  Stream<List<AttendanceDay>>? _stream;
+  Stream<List<AttendanceEvent>>? _stream;
   String? _streamKey;
 
-  Stream<List<AttendanceDay>> _monthStream(Session s) {
-    final key = '${s.user!.uid}_${Fmt.monthKey(_month)}';
+  Stream<List<AttendanceEvent>> _monthStream(Session s) {
+    final key = '${s.cid}_${Fmt.monthKey(_month)}';
     if (_stream == null || _streamKey != key) {
       _streamKey = key;
-      _stream = s.repo!.watchMonth(s.user!.uid, Fmt.monthKey(_month));
+      _stream = s.repo!.watchMyMonth(s.cid, s.person!.uid, Fmt.monthKey(_month));
     }
     return _stream!;
   }
@@ -93,30 +99,23 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
+    // Sesi sudah dikosongkan (keluar / tahap berubah); layar ini sedang dilepas.
+    if (s.repo == null || s.person == null) return const SizedBox.shrink();
     final reqs = s.myRequests.where((r) => inMonth(r.refDate, _month)).toList();
-    final izin = reqs.where((r) => r.type == RequestType.izin).toList();
-    final sakit = reqs.where((r) => r.type == RequestType.sakit).toList();
-    final darurat = reqs.where((r) => r.type == RequestType.darurat).toList();
+    List<LeaveRequest> of(RequestType t) => reqs.where((r) => r.type == t).toList();
     int waiting(List<LeaveRequest> l) => l.where((r) => r.status == RequestStatus.menunggu).length;
     int approved(List<LeaveRequest> l) => l.where((r) => r.status == RequestStatus.disetujui).length;
+    final overtime = of(RequestType.lembur);
+    final overtimeMinutes = overtime.where((r) => r.status == RequestStatus.disetujui).fold<int>(0, (a, r) => a + r.overtimeMinutes);
 
     return SafeArea(
       bottom: false,
-      child: StreamBuilder<List<AttendanceDay>>(
+      child: StreamBuilder<List<AttendanceEvent>>(
         stream: _monthStream(s),
         builder: (context, snap) {
-          final days = [...(snap.data ?? const <AttendanceDay>[])];
-          // gabungkan catatan offline yang belum terkirim
-          for (final r in s.pending.where((r) => r.date.startsWith(Fmt.monthKey(_month)))) {
-            final i = days.indexWhere((d) => d.date == r.date);
-            if (i >= 0) {
-              days[i] = days[i].merge(r.kind, r.mark);
-            } else {
-              days.add(AttendanceDay(uid: r.uid, projectId: r.projectId, date: r.date).merge(r.kind, r.mark));
-            }
-          }
-          final late = days.where((d) => (d.checkIn?.lateMinutes ?? 0) > 0).toList();
-          final lateTotal = late.fold<int>(0, (a, d) => a + d.checkIn!.lateMinutes);
+          final shifts = monthShifts(s, snap.data ?? const [], _month);
+          final late = shifts.where((d) => d.lateMinutes > 0).toList();
+          final lateTotal = late.fold<int>(0, (a, d) => a + d.lateMinutes);
 
           return ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 20), children: [
             Row(children: [
@@ -128,12 +127,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   const Expanded(child: Text('Grafik Kehadiran', style: T.title)),
-                  const Icon(Icons.bar_chart_rounded, size: 18, color: AppColors.primary),
+                  Text('${shifts.length} hari hadir', style: T.small),
                 ]),
                 const SizedBox(height: 2),
                 Text(_rangeLabel(), style: T.small),
                 const SizedBox(height: 12),
-                AttendanceChart(month: _month, days: days),
+                AttendanceChart(month: _month, shifts: shifts),
               ]),
             ),
             const SizedBox(height: 16),
@@ -144,8 +143,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 child: _SummaryTile(
                   icon: Icons.event_note_outlined,
                   label: 'Izin',
-                  value: izin.length,
-                  sub: '${waiting(izin)} menunggu',
+                  value: of(RequestType.izin).length,
+                  sub: '${waiting(of(RequestType.izin))} menunggu',
                   onTap: () => _open(RequestListScreen(type: RequestType.izin, month: _month)),
                 ),
               ),
@@ -154,8 +153,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 child: _SummaryTile(
                   icon: Icons.medical_services_outlined,
                   label: 'Sakit',
-                  value: sakit.length,
-                  sub: '${approved(sakit)} disetujui',
+                  value: of(RequestType.sakit).length,
+                  sub: '${approved(of(RequestType.sakit))} disetujui',
                   onTap: () => _open(RequestListScreen(type: RequestType.sakit, month: _month)),
                 ),
               ),
@@ -174,14 +173,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: _SummaryTile(
-                  icon: Icons.error_outline_rounded,
-                  label: 'Absen Darurat',
-                  value: darurat.length,
-                  sub: '${waiting(darurat)} menunggu',
-                  onTap: () => _open(RequestListScreen(type: RequestType.darurat, month: _month)),
+                  icon: Icons.more_time_rounded,
+                  label: 'Lembur',
+                  value: overtime.length,
+                  sub: overtimeMinutes == 0 ? '${waiting(overtime)} menunggu' : '${Fmt.duration(overtimeMinutes)} disetujui',
+                  onTap: () => _open(RequestListScreen(type: RequestType.lembur, month: _month)),
                 ),
               ),
             ]),
+            if (s.employee?.policy == AttendancePolicy.onsite) ...[
+              const SizedBox(height: 10),
+              _SummaryTile(
+                icon: Icons.error_outline_rounded,
+                label: 'Absen Darurat',
+                value: of(RequestType.darurat).length,
+                sub: '${waiting(of(RequestType.darurat))} menunggu · ${approved(of(RequestType.darurat))} disetujui',
+                onTap: () => _open(RequestListScreen(type: RequestType.darurat, month: _month)),
+              ),
+            ],
             if (!s.isDemo) ...[
               const SizedBox(height: 10),
               AppCard(
@@ -196,10 +205,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       const Text('Presensi Offline', style: T.label),
                       const SizedBox(height: 2),
-                      Text(
-                        s.pending.isEmpty ? 'Semua catatan sudah tersinkron' : '${s.pending.length} catatan belum tersinkron',
-                        style: T.small,
-                      ),
+                      Text(s.pending.isEmpty ? 'Semua catatan sudah tersinkron' : '${s.pending.length} catatan belum tersinkron', style: T.small),
                     ]),
                   ),
                   const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
@@ -248,8 +254,8 @@ class _SummaryTile extends StatelessWidget {
 /// Grafik batang bertumpuk per minggu: tepat waktu vs terlambat.
 class AttendanceChart extends StatelessWidget {
   final DateTime month;
-  final List<AttendanceDay> days;
-  const AttendanceChart({super.key, required this.month, required this.days});
+  final List<Shift> shifts;
+  const AttendanceChart({super.key, required this.month, required this.shifts});
 
   @override
   Widget build(BuildContext context) {
@@ -258,12 +264,12 @@ class AttendanceChart extends StatelessWidget {
     for (var start = 1; start <= lastDay; start += 7) {
       final end = math.min(start + 6, lastDay);
       var onTime = 0, late = 0;
-      for (final d in days) {
-        final ci = d.checkIn;
-        if (ci == null) continue;
-        final day = d.day.day;
-        if (day >= start && day <= end) {
-          if (ci.lateMinutes > 0) {
+      for (final s in shifts) {
+        if (s.masuk == null) continue;
+        final day = Fmt.parseDateKey(s.date);
+        if (day.month != month.month) continue;
+        if (day.day >= start && day.day <= end) {
+          if (s.lateMinutes > 0) {
             late++;
           } else {
             onTime++;
@@ -285,23 +291,14 @@ class AttendanceChart extends StatelessWidget {
             height: chartH + 40,
             child: Stack(children: [
               for (final v in [0, top ~/ 2, top])
-                Positioned(
-                  left: 0,
-                  bottom: 20 + chartH * v / top - 6,
-                  child: Text('$v', style: T.tiny.copyWith(fontSize: 10)),
-                ),
+                Positioned(left: 0, bottom: 20 + chartH * v / top - 6, child: Text('$v', style: T.tiny.copyWith(fontSize: 10))),
             ]),
           ),
           const SizedBox(width: 6),
           Expanded(
             child: Stack(children: [
               for (final v in [0, top ~/ 2, top])
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 20 + chartH * v / top,
-                  child: Container(height: 1, color: AppColors.divider),
-                ),
+                Positioned(left: 0, right: 0, bottom: 20 + chartH * v / top, child: Container(height: 1, color: AppColors.divider)),
               Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 for (final b in buckets)
                   Expanded(

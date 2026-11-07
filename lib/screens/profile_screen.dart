@@ -4,8 +4,12 @@ import 'package:provider/provider.dart';
 import '../core/formatters.dart';
 import '../core/theme.dart';
 import '../data/session.dart';
+import '../models/models.dart';
 import '../widgets/common.dart';
-import 'manager_screen.dart';
+import 'approvals_screen.dart';
+import 'crew_screen.dart';
+import 'employment_history_screen.dart';
+import 'team_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -15,7 +19,7 @@ class ProfileScreen extends StatelessWidget {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Keluar dari akun?'),
-        content: const Text('Data wajah tetap tersimpan di perangkat ini. Anda dapat masuk kembali dengan ID dan password yang sama.'),
+        content: const Text('Data wajah tetap tersimpan di perangkat ini. Anda dapat masuk kembali dengan akun yang sama.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
           TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Keluar', style: TextStyle(color: AppColors.red))),
@@ -45,7 +49,9 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
-    final u = s.user!;
+    final e = s.employee;
+    final projects = s.myProjects.map((p) => p.name).join(', ');
+    final days = (e?.workDays ?? const []).map((d) => Fmt.daysShort[d - 1]).join(', ');
     return SafeArea(
       bottom: false,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 20), children: [
@@ -54,58 +60,77 @@ class ProfileScreen extends StatelessWidget {
         AppCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              AvatarInitials(u.name, size: 50),
+              AvatarInitials(e?.name ?? s.person?.name ?? '', size: 50),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(u.name, style: T.h3),
+                  Text(e?.name ?? s.person?.name ?? '', style: T.h3),
                   const SizedBox(height: 2),
-                  Text('${u.workerId} · ${u.position}', style: T.small),
+                  Text([e?.employeeNo, e?.position].where((x) => x != null && x.isNotEmpty).join(' · '), style: T.small),
                 ]),
               ),
             ]),
             const SizedBox(height: 10),
-            Row(children: [
-              Pill(u.status == 'aktif' ? '${u.roleLabel} aktif' : u.roleLabel, tone: Tone.success, icon: Icons.verified_rounded),
-              if (s.isDemo) ...[const SizedBox(width: 6), const Pill('Akun demo · data lokal', tone: Tone.neutral)],
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              Pill(e?.isActive == true ? 'Karyawan aktif' : 'Nonaktif', tone: Tone.success, icon: Icons.verified_rounded),
+              if (s.isSupervisor) const Pill('Atasan', tone: Tone.info, icon: Icons.supervisor_account_outlined),
+              if (s.isMandor) const Pill('Mandor', tone: Tone.info, icon: Icons.engineering_outlined),
+              if (s.isDemo) const Pill('Akun demo · data lokal', tone: Tone.neutral),
             ]),
             const SizedBox(height: 10),
             const Divider(height: 1, color: AppColors.divider),
             const SizedBox(height: 6),
-            KV('Nomor HP', u.phone),
-            KV('Perusahaan', u.company),
-            KV('Proyek', s.project?.name ?? '-'),
-            KV('Mandor', u.mandorName),
-            KV('Jadwal kerja', '${Fmt.hhmm(u.scheduleStart)}–${Fmt.hhmm(u.scheduleEnd)} WIB'),
+            KV('Perusahaan', s.company?.name ?? s.person?.employment?.companyName ?? '-'),
+            KV('Lokasi kerja', projects.isEmpty ? '-' : projects),
+            KV('Atasan', e?.supervisorName ?? 'Admin perusahaan'),
+            KV('Presensi', e == null ? '-' : e.policy.label),
+            if (e != null && e.policy != AttendancePolicy.none) ...[
+              KV('Jadwal kerja', '${Fmt.hhmm(e.scheduleStart)}–${Fmt.hhmm(e.scheduleEnd)} WIB'),
+              KV('Hari kerja', days.isEmpty ? '-' : days),
+            ],
+            KV('Akun', s.person?.email ?? '-'),
           ]),
         ),
-        if (u.isManager) ...[
+        if (s.isSupervisor) ...[
           const SizedBox(height: 18),
-          Text('PENGELOLAAN PROYEK', style: T.tiny.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textMuted)),
+          Text('SEBAGAI ATASAN', style: T.tiny.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textMuted)),
           const SizedBox(height: 8),
-          AppCard(
-            color: AppColors.primaryTint,
-            borderColor: AppColors.primaryLine,
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ManagerScreen())),
-            padding: const EdgeInsets.all(12),
-            child: Row(children: [
-              const IconBox(Icons.admin_panel_settings_outlined, size: 36, bg: Colors.white),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Mode Mandor & Admin', style: T.label),
-                  SizedBox(height: 2),
-                  Text('Lokasi proyek dan persetujuan', style: T.small),
-                ]),
-              ),
-              const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
-            ]),
+          _LinkCard(
+            icon: Icons.fact_check_outlined,
+            title: 'Persetujuan',
+            subtitle: s.pendingApprovals > 0 ? '${s.pendingApprovals} pengajuan menunggu keputusan Anda' : 'Izin, sakit, absen darurat dan lembur tim',
+            badge: s.pendingApprovals,
+            highlighted: true,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ApprovalsScreen())),
           ),
-          const SizedBox(height: 6),
-          const Text('Hanya untuk akun dengan akses pengelola proyek.', style: T.tiny),
+          const SizedBox(height: 8),
+          _LinkCard(
+            icon: Icons.groups_2_outlined,
+            title: 'Tim saya',
+            subtitle: '${s.team.length} anggota · kehadiran hari ini',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TeamScreen())),
+          ),
+        ],
+        if (s.isMandor) ...[
+          const SizedBox(height: 18),
+          Text('SEBAGAI MANDOR', style: T.tiny.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textMuted)),
+          const SizedBox(height: 8),
+          _LinkCard(
+            icon: Icons.groups_outlined,
+            title: 'Kru Saya',
+            subtitle: 'Absensi harian tukang, kenek dan laden',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CrewScreen())),
+          ),
         ],
         const SizedBox(height: 18),
-        const Text('Perubahan data pekerja dapat diajukan melalui admin proyek.', style: T.small),
+        _LinkCard(
+          icon: Icons.history_rounded,
+          title: 'Riwayat pekerjaan',
+          subtitle: 'Perusahaan sebelumnya dan riwayat presensinya',
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EmploymentHistoryScreen())),
+        ),
+        const SizedBox(height: 14),
+        const Text('Perubahan data karyawan dapat diajukan melalui admin perusahaan.', style: T.small),
         const SizedBox(height: 14),
         SecondaryButton(
           label: 'Keluar',
@@ -116,8 +141,39 @@ class ProfileScreen extends StatelessWidget {
           onPressed: () => _logout(context),
         ),
         const SizedBox(height: 16),
-        const Center(child: Text('Presentia · Versi 1.0.0', style: T.tiny)),
+        const Center(child: Text('Presentia · Versi 2.0.0', style: T.tiny)),
       ]),
     );
   }
+}
+
+class _LinkCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final int badge;
+  final bool highlighted;
+  const _LinkCard({required this.icon, required this.title, required this.subtitle, required this.onTap, this.badge = 0, this.highlighted = false});
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+        color: highlighted ? AppColors.primaryTint : Colors.white,
+        borderColor: highlighted ? AppColors.primaryLine : AppColors.border,
+        onTap: onTap,
+        padding: const EdgeInsets.all(12),
+        child: Row(children: [
+          IconBox(icon, size: 36, bg: highlighted ? Colors.white : AppColors.primarySoft),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: T.label),
+              const SizedBox(height: 2),
+              Text(subtitle, style: T.small),
+            ]),
+          ),
+          if (badge > 0) ...[Pill('$badge', tone: Tone.warning), const SizedBox(width: 4)],
+          const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+        ]),
+      );
 }

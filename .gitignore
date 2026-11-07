@@ -21,3 +21,11 @@ ios/Runner/GoogleService-Info.plist
 tools/seed/service-account.json
 tools/seed/node_modules/
 tools/seed/.env
+
+# Firebase CLI / emulators
+.firebase/
+*-debug.log
+tests/rules/node_modules/
+
+# Cadangan data Firestore (berisi data pribadi)
+backups/

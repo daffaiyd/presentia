@@ -1,5 +1,6 @@
-import 'dart:io';
+import 'dart:typed_data';
 
+import '../models/crew.dart';
 import '../models/models.dart';
 
 class AuthFailure implements Exception {
@@ -9,46 +10,83 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
+/// Hasil memeriksa kode undangan sebelum ditukar.
+class InvitePreview {
+  final String code;
+  final String companyId;
+  final String companyName;
+  final String employeeId;
+  final String employeeName;
+  final String position;
+  const InvitePreview({
+    required this.code,
+    required this.companyId,
+    required this.companyName,
+    required this.employeeId,
+    required this.employeeName,
+    required this.position,
+  });
+}
+
 /// Kontrak akses data. Akun biasa memakai Firebase, akun demo memakai penyimpanan lokal saja.
 abstract class Repository {
   bool get isDemo;
 
-  /// Login + pengikatan perangkat. Melempar [AuthFailure] bila gagal.
-  Future<UserProfile> signIn(String identifier, String password, String deviceId);
-
-  /// Memulihkan sesi saat aplikasi dibuka kembali. Null bila tidak ada sesi.
-  Future<UserProfile?> restore(String deviceId);
-
+  // ---------- akun
+  /// Akun yang sedang masuk (dan dokumennya dibuat bila belum ada). Null bila belum masuk.
+  Future<Person?> currentPerson();
+  Future<Person> signInEmail(String email, String password);
+  Future<Person> registerEmail(String name, String email, String password);
+  Future<Person> signInGoogle();
+  Future<void> sendPasswordReset(String email);
   Future<void> signOut();
 
-  Future<void> markFaceRegistered(String uid);
+  // ---------- kepegawaian
+  Future<InvitePreview> checkInvite(String code);
 
-  Stream<Project?> watchProject(String projectId);
+  /// Menautkan akun ke data karyawan lewat kode undangan dan mengikat perangkat ini.
+  Future<Person> redeemInvite(Person me, InvitePreview invite, String deviceId);
 
-  Future<void> updateProjectLocation(String projectId, double lat, double lng, int radius, String byName);
+  /// Mengosongkan penunjuk kepegawaian (mis. setelah admin melepas tautan).
+  Future<Person> clearEmployment(Person me);
 
-  Stream<AttendanceDay?> watchDay(String uid, String date);
+  Stream<Employee?> watchEmployee(EmploymentRef ref);
+  Future<Employee?> getEmployee(EmploymentRef ref);
+  Future<Company?> getCompany(String companyId);
+  Stream<List<Project>> watchProjects(String companyId);
+  Future<void> bindDevice(EmploymentRef ref, String deviceId);
+  Future<void> markFaceRegistered(EmploymentRef ref);
+  Stream<List<EmploymentHistory>> watchEmploymentHistory(String uid);
 
-  Stream<List<AttendanceDay>> watchMonth(String uid, String month);
+  // ---------- presensi
+  /// Kejadian milik akun ini pada bulan 'yyyy-MM' di perusahaan tertentu.
+  Stream<List<AttendanceEvent>> watchMyMonth(String companyId, String uid, String month);
 
-  Future<void> saveMark({
-    required UserProfile user,
-    required String projectId,
-    required String date,
-    required AttendanceKind kind,
-    required AttendanceMark mark,
-    required String deviceId,
-  });
+  /// Kejadian milik akun ini pada tanggal-tanggal tertentu (untuk shift berjalan).
+  Stream<List<AttendanceEvent>> watchMyDates(String companyId, String uid, List<String> dates);
 
-  /// Membuat pengajuan baru (izin, sakit, absen darurat). Foto diunggah bila ada.
-  Future<LeaveRequest> submitRequest(LeaveRequest draft, {File? photo});
+  /// Menyimpan kejadian dengan ID-nya. Aman dikirim ulang.
+  Future<void> saveEvent(AttendanceEvent e);
 
-  Stream<List<LeaveRequest>> watchMyRequests(String uid);
+  // ---------- pengajuan
+  Stream<List<LeaveRequest>> watchMyRequests(String companyId, String uid);
+  Stream<LeaveRequest?> watchRequest(String companyId, String id);
+  Future<LeaveRequest> submitRequest(String companyId, LeaveRequest draft, {Uint8List? photo});
+  Future<void> cancelRequest(String companyId, LeaveRequest r);
+  Future<Uint8List?> loadPhoto(String companyId, String requestId);
 
-  Stream<LeaveRequest?> watchRequest(String id);
+  // ---------- atasan
+  Stream<List<LeaveRequest>> watchApprovals(String companyId, String supervisorEid);
+  Stream<List<Employee>> watchTeam(String companyId, String supervisorEid);
+  Stream<List<AttendanceEvent>> watchEmployeeDates(String companyId, String employeeId, List<String> dates);
+  Future<void> reviewRequest(String companyId, LeaveRequest r, bool approve, Person reviewer, {String? note});
 
-  /// Untuk mandor/admin: semua pengajuan di proyek.
-  Stream<List<LeaveRequest>> watchProjectRequests(String projectId);
+  // ---------- kru mandor (catatan pribadi di akun mandor, tidak terlihat admin)
+  Stream<List<CrewWorker>> watchCrew(String uid);
 
-  Future<void> reviewRequest(LeaveRequest r, bool approve, UserProfile reviewer);
+  /// Menyimpan anggota kru. Tidak menunggu server agar tetap bisa dipakai tanpa sinyal.
+  Future<void> saveCrewWorker(String uid, CrewWorker w);
+  Stream<CrewDay?> watchCrewDay(String uid, String date);
+  Stream<List<CrewDay>> watchCrewDays(String uid, String from, String to);
+  Future<void> saveCrewDay(String uid, CrewDay d);
 }
