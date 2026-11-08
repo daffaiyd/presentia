@@ -156,6 +156,13 @@ class DemoRepository implements Repository {
   @override
   Future<void> signOut() async => (await SharedPreferences.getInstance()).remove(_sessionKey);
 
+  // Akun demo tidak memakai email sungguhan, jadi selalu dianggap terverifikasi.
+  @override
+  Future<void> sendEmailVerification() async {}
+
+  @override
+  Future<bool> checkEmailVerified() async => true;
+
   // ------------------------------------------------------------------ kepegawaian
 
   @override

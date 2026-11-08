@@ -10,6 +10,15 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
+/// Akun email/password yang emailnya belum diverifikasi. Akun ini belum boleh membaca atau
+/// menulis data apa pun (aturan Firestore menolaknya) sampai tautan verifikasi dibuka.
+class EmailNotVerified implements Exception {
+  final String email;
+  EmailNotVerified(this.email);
+  @override
+  String toString() => 'Email $email belum diverifikasi.';
+}
+
 /// Hasil memeriksa kode undangan sebelum ditukar.
 class InvitePreview {
   final String code;
@@ -40,6 +49,12 @@ abstract class Repository {
   Future<Person> signInGoogle();
   Future<void> sendPasswordReset(String email);
   Future<void> signOut();
+
+  /// Mengirim (ulang) email verifikasi ke akun yang sedang masuk.
+  Future<void> sendEmailVerification();
+
+  /// Memuat ulang akun dari server; true bila emailnya sudah terverifikasi (token ikut diperbarui).
+  Future<bool> checkEmailVerified();
 
   // ---------- kepegawaian
   Future<InvitePreview> checkInvite(String code);

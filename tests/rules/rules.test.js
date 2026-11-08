@@ -23,7 +23,9 @@ const employeeBase = (over = {}) => ({
   workDays: [1, 2, 3, 4, 5, 6], status: 'aktif', uid: null, deviceId: null, faceRegistered: false,
   createdAt: now(), ...over,
 });
-const db = (uid) => (uid ? env.authenticatedContext(uid).firestore() : env.unauthenticatedContext().firestore());
+const db = (uid) => (uid ? env.authenticatedContext(uid, { email_verified: true }).firestore() : env.unauthenticatedContext().firestore());
+// Akun email yang belum membuka tautan verifikasi.
+const dbUnverified = (uid) => env.authenticatedContext(uid, { email_verified: false }).firestore();
 
 before(async () => {
   env = await initializeTestEnvironment({
@@ -60,6 +62,28 @@ const request = (over = {}) => ({
   type: 'izin', category: 'keluarga', employeeId: ANDI, uid: 'andi', employeeName: 'Andi', employeeNo: 'K-001', position: 'Pelaksana',
   approverId: BUDI, approverName: 'Budi', projectId: 'p1', projectName: 'Proyek 1', reason: 'Acara keluarga',
   status: 'menunggu', createdAt: now(), reviewedBy: null, hasPhoto: false, ...over,
+});
+
+// ------------------------------------------------------------------ verifikasi email
+
+test('accounts with an unverified email can read and write nothing', async () => {
+  const f = dbUnverified('andi');
+  await assertFails(getDoc(doc(f, 'users/andi')));
+  await assertFails(setDoc(doc(dbUnverified('newbie'), 'users/newbie'), { name: 'Baru', email: 'b@x.id', createdAt: now(), employment: null }));
+  await assertFails(getDoc(doc(f, `companies/${CID}`)));
+  await assertFails(setDoc(doc(f, `companies/${CID}/attendance/ev-unverified`), event()));
+  const fe = dbUnverified('eve');
+  const b = writeBatch(fe);
+  b.set(doc(fe, 'companies/baru'), { name: 'CV Baru', createdBy: 'eve', overtimeThreshold: 30 });
+  b.set(doc(fe, 'companies/baru/admins/eve'), { uid: 'eve', role: 'owner', name: 'Eve' });
+  await assertFails(b.commit());
+  // Sama persis, tetapi dengan email terverifikasi: berhasil.
+  await assertSucceeds(getDoc(doc(db('andi'), 'users/andi')));
+  await assertSucceeds(getDoc(doc(db('andi'), `companies/${CID}`)));
+});
+
+test('a token without the email_verified claim counts as unverified', async () => {
+  await assertFails(getDoc(doc(env.authenticatedContext('andi').firestore(), 'users/andi')));
 });
 
 // ------------------------------------------------------------------ akun & perusahaan

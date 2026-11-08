@@ -89,8 +89,7 @@ once:
    Copy-Item build\app\outputs\flutter-apk\app-arm64-v8a-release.apk $env:TEMP\presentia.apk
    gh release create v1.0.1 $env:TEMP\presentia.apk --repo daffaiyd/presentia-app --title "Presentia 1.0.1" --notes "Perubahan di versi ini."
    ```
-   The asset must be named `presentia.apk`. If the size changes a lot, update the size next to the button in
-   `landing/index.html`. Release builds are still signed with the debug key (`android/app/build.gradle.kts`),
+   The asset must be named `presentia.apk`. Release builds are still signed with the debug key (`android/app/build.gradle.kts`),
    so build them on this PC, or installed apps cannot update.
 
 ## 3. Web panel (company admins)
@@ -98,7 +97,7 @@ once:
 The panel is a static single-page app in [`panel/`](panel/) that uses the Firebase JS SDK. It has no server
 and no service-account key: every action is checked by `firestore.rules`.
 
-- **Masuk / Daftar:** sign in with Google or email + password, with a forgotten-password email.
+- **Masuk / Daftar:** sign in with Google or email + password, with a forgotten-password email. Email accounts must open the link in a verification email before they can use the panel (the app does the same).
 - **Getting started:** create a company (you become its **owner**), or join one with an **admin code**
   from its owner. One account can manage several companies.
 - **Ringkasan:** who is on site now, per project; requests waiting for an admin; employees without a

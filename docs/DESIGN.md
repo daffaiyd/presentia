@@ -34,7 +34,10 @@ A person can be an admin of **several companies**, but an employee of **one comp
 ## Accounts and invites
 
 1. Everybody signs up with **Google or email + password**: admins in the web panel, employees in the app.
-   A new account is blank.
+   A new account is blank. An email account must open the link in its **verification email** first: until
+   then the app and panel show only a verification screen (resend, check, sign out), and the rules refuse
+   every read and write (`signedIn()` requires `email_verified`). Google accounts are always verified. The
+   `users/{uid}` document is created only after verification.
 2. The admin creates an **employee record** and an **invite code** for it, then sends the code to the
    employee directly (for example over WhatsApp).
 3. The employee signs in to the app, enters the code, and their account is linked to that record
@@ -180,7 +183,7 @@ keeps their attendance on a paper list. Kru Saya puts that list in the mandor's 
 
 A static single-page app using the Firebase JS SDK. There is no server and no service-account key.
 
-- Sign in with Google or email; create a company or redeem an admin invite; switch between companies.
+- Sign in with Google or email (email accounts verify their address first); create a company or redeem an admin invite; switch between companies.
 - **Ringkasan** (overview):
   - **Kehadiran hari ini:** a one-line summary, who is at each site right now, and one list each for
     "belum hadir" and "sudah pulang".

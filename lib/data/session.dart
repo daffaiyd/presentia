@@ -17,7 +17,7 @@ import 'demo_repository.dart';
 import 'firebase_repository.dart';
 import 'repository.dart';
 
-enum AppStage { loading, signedOut, needsInvite, blocked, needsFace, ready }
+enum AppStage { loading, signedOut, needsEmailVerification, needsInvite, blocked, needsFace, ready }
 
 enum LocState { checking, serviceOff, denied, deniedForever, ok }
 
@@ -60,6 +60,9 @@ class Session extends ChangeNotifier {
 
   /// Alasan aplikasi tidak bisa dipakai (stage == blocked).
   String? blockedReason;
+
+  /// Email yang menunggu verifikasi (stage == needsEmailVerification).
+  String? verifyEmail;
 
   List<Project> _projects = [];
   List<AttendanceEvent> _recent = [];
@@ -246,6 +249,9 @@ class Session extends ChangeNotifier {
         try {
           p = await r.currentPerson().timeout(const Duration(seconds: 12));
           if (p != null) await _cachePerson(p);
+        } on EmailNotVerified catch (e) {
+          _awaitVerification(r, e.email);
+          return;
         } catch (_) {
           p = await _cachedPerson(FirebaseAuth.instance.currentUser!.uid);
         }
@@ -266,21 +272,50 @@ class Session extends ChangeNotifier {
     final demo = DemoAccounts.matches(email);
     if (!demo && !firebaseReady) throw AuthFailure('Server presensi belum dikonfigurasi.');
     final r = demo ? DemoRepository() : FirebaseRepository();
-    final p = await r.signInEmail(email.trim(), password);
-    await _enter(r, p);
+    await _signIn(r, () => r.signInEmail(email.trim(), password));
   }
 
   Future<void> register(String name, String email, String password) async {
     if (!firebaseReady) throw AuthFailure('Server presensi belum dikonfigurasi.');
     final r = FirebaseRepository();
-    await _enter(r, await r.registerEmail(name, email.trim(), password));
+    await _signIn(r, () => r.registerEmail(name, email.trim(), password));
   }
 
   Future<void> signInGoogle() async {
     if (!firebaseReady) throw AuthFailure('Server presensi belum dikonfigurasi.');
     final r = FirebaseRepository();
-    await _enter(r, await r.signInGoogle());
+    await _signIn(r, r.signInGoogle);
   }
+
+  Future<void> _signIn(Repository r, Future<Person> Function() fn) async {
+    try {
+      await _enter(r, await fn());
+    } on EmailNotVerified catch (e) {
+      _awaitVerification(r, e.email);
+    }
+  }
+
+  // ---------- verifikasi email
+
+  void _awaitVerification(Repository r, String email) {
+    repo = r;
+    person = null;
+    verifyEmail = email;
+    _setStage(AppStage.needsEmailVerification);
+  }
+
+  /// Memeriksa apakah tautan verifikasi sudah dibuka; bila ya, lanjut seperti masuk biasa.
+  Future<bool> checkEmailVerified() async {
+    final r = repo;
+    if (r == null || !await r.checkEmailVerified()) return false;
+    final p = await r.currentPerson();
+    if (p == null) return false;
+    verifyEmail = null;
+    await _enter(r, p);
+    return true;
+  }
+
+  Future<void> resendEmailVerification() => repo!.sendEmailVerification();
 
   Future<void> sendPasswordReset(String email) => FirebaseRepository().sendPasswordReset(email.trim());
 
@@ -413,6 +448,7 @@ class Session extends ChangeNotifier {
     team = [];
     notice = null;
     blockedReason = null;
+    verifyEmail = null;
     _setStage(AppStage.signedOut);
   }
 

@@ -7,6 +7,7 @@ import 'screens/face_enroll_screen.dart';
 import 'screens/invite_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
+import 'screens/verify_email_screen.dart';
 import 'widgets/common.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -51,6 +52,7 @@ class _RootGateState extends State<_RootGate> {
     final Widget child = switch (stage) {
       AppStage.loading => const _Splash(),
       AppStage.signedOut => const LoginScreen(),
+      AppStage.needsEmailVerification => const VerifyEmailScreen(),
       AppStage.needsInvite => const InviteScreen(),
       AppStage.blocked => const _BlockedScreen(),
       AppStage.needsFace => const FaceEnrollScreen(),

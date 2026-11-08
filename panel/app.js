@@ -7,6 +7,7 @@ import { $, esc, initials, toast } from './lib/ui.js';
 import { EMULATOR } from './config.js';
 import { renderAuth } from './views/auth.js';
 import { renderOnboarding, openCompanyPicker } from './views/onboarding.js';
+import { renderVerify, needsVerification } from './views/verify.js';
 import overview from './views/overview.js';
 import employees from './views/employees.js';
 import projects from './views/projects.js';
@@ -197,6 +198,12 @@ onAuthStateChanged(auth, async (user) => {
     store.profile = null;
     return renderAuth();
   }
+  if (needsVerification(user)) return renderVerify(user, () => openAccount(user));
+  await openAccount(user);
+});
+
+// Memuat profil dan perusahaan akun yang sudah boleh memakai panel (email terverifikasi).
+async function openAccount(user) {
   try {
     store.profile = await ensureProfile(user);
     await refreshAccount();
@@ -205,4 +212,4 @@ onAuthStateChanged(auth, async (user) => {
     $('#root').innerHTML = `<div class="splash"><div class="card pad" style="max-width:420px"><h2>Gagal memuat akun</h2><p class="muted">${esc(e.message || e)}</p><button class="btn" id="out">Keluar</button></div></div>`;
     $('#out').onclick = () => logout();
   }
-});
+}

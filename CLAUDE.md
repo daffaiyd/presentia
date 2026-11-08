@@ -29,7 +29,7 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
   - `flutter analyze` is clean apart from 2 old info hints in `face_camera.dart` / `face_engine.dart`;
   - `flutter test` passes (10 attendance-logic tests + 5 crew-recap tests);
   - `flutter build apk --debug` succeeds;
-  - `tests/rules` passes (29 Firestore rules tests in the emulator);
+  - `tests/rules` passes (31 Firestore rules tests in the emulator);
   - the panel was driven end to end against the emulators, with a Node script playing the app side.
 - **Not yet done** (needs the owner):
   - `firebase deploy --only firestore,hosting` — the permission check blocked Claude from deploying;
@@ -101,7 +101,7 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
   emulator on port 8080 first).
 - **App:**
   - `lib/data/session.dart`: app state (ChangeNotifier via provider).
-    - Stages: loading / signedOut / needsInvite / blocked / needsFace / ready.
+    - Stages: loading / signedOut / needsEmailVerification / needsInvite / blocked / needsFace / ready.
     - Handles device binding and face checks, the employee/projects/requests/approvals/team streams,
       location, connectivity and the offline event queue.
     - `nextAction` decides masuk / pindah / pulang.
@@ -121,6 +121,7 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
     `requestPhotos`.
   - Screens (`lib/screens/`):
     - login (Google/email, register, forgotten password);
+    - verify email (email accounts, before anything else; the rules require `email_verified`);
     - invite;
     - face enroll;
     - home;

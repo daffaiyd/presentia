@@ -2,7 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {
   getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  signInWithPopup, GoogleAuthProvider, sendPasswordResetEmail, signOut, updateProfile,
+  signInWithPopup, GoogleAuthProvider, sendPasswordResetEmail, signOut, updateProfile, sendEmailVerification, reload,
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection,
@@ -21,7 +21,7 @@ auth.languageCode = 'id';
 
 export {
   onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider,
-  sendPasswordResetEmail, signOut, updateProfile,
+  sendPasswordResetEmail, signOut, updateProfile, sendEmailVerification, reload,
   doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, collectionGroup, query, where, onSnapshot,
   writeBatch, serverTimestamp, Timestamp, deleteField,
 };
@@ -38,6 +38,7 @@ export function errorText(e) {
     'auth/invalid-email': 'Format email tidak valid.',
     'auth/weak-password': 'Password minimal 6 karakter.',
     'auth/too-many-requests': 'Terlalu banyak percobaan. Coba lagi beberapa saat lagi.',
+    'auth/user-token-expired': 'Sesi berakhir. Silakan masuk lagi.',
     'auth/popup-closed-by-user': 'Jendela masuk Google ditutup.',
     'auth/network-request-failed': 'Tidak ada koneksi internet.',
     'auth/operation-not-allowed': 'Metode masuk ini belum diaktifkan di Firebase.',

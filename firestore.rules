@@ -8,7 +8,9 @@ service cloud.firestore {
 
     // ------------------------------------------------------------------ helper
 
-    function signedIn() { return request.auth != null; }
+    // Masuk dan emailnya sudah terverifikasi. Akun Google selalu terverifikasi; akun email baru
+    // terverifikasi setelah pemiliknya membuka tautan di email verifikasi.
+    function signedIn() { return request.auth != null && request.auth.token.get('email_verified', false) == true; }
 
     function companyDoc(cid) { return /databases/$(database)/documents/companies/$(cid); }
     function adminDoc(cid, u) { return /databases/$(database)/documents/companies/$(cid)/admins/$(u); }

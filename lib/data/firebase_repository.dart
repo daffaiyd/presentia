@@ -51,18 +51,33 @@ class FirebaseRepository implements Repository {
     return Person.fromMap(u.uid, data);
   }
 
+  /// Akun email/password yang belum membuka tautan verifikasi. Akun Google selalu terverifikasi.
+  static bool _needsVerification(User u) => !u.emailVerified && u.providerData.any((p) => p.providerId == 'password');
+
   @override
   Future<Person?> currentPerson() async {
     final u = _auth.currentUser;
     if (u == null) return null;
+    if (_needsVerification(u)) throw EmailNotVerified(u.email ?? '');
     return _ensurePerson(u);
   }
 
+  /// Masuk atau mendaftar. Akun email yang belum terverifikasi dikirimi email verifikasi lalu
+  /// dihentikan dengan [EmailNotVerified]; dokumen akunnya baru dibuat setelah terverifikasi.
   Future<Person> _wrap(Future<UserCredential> Function() fn, {String? name}) async {
     try {
       final cred = await fn();
-      if (name != null) await cred.user!.updateDisplayName(name);
-      return await _ensurePerson(cred.user!, name: name);
+      final u = cred.user!;
+      if (name != null) await u.updateDisplayName(name);
+      if (_needsVerification(u)) {
+        try {
+          await _sendVerification(u);
+        } catch (_) {
+          // Mis. terlalu sering dikirim; layar verifikasi menyediakan tombol kirim ulang.
+        }
+        throw EmailNotVerified(u.email ?? '');
+      }
+      return await _ensurePerson(u, name: name);
     } on FirebaseAuthException catch (e) {
       throw AuthFailure(authMessage(e));
     } on TimeoutException {
@@ -95,6 +110,38 @@ class FirebaseRepository implements Repository {
 
   @override
   Future<void> signOut() => _auth.signOut();
+
+  Future<void> _sendVerification(User u) async {
+    await _auth.setLanguageCode('id');
+    await u.sendEmailVerification();
+  }
+
+  @override
+  Future<void> sendEmailVerification() async {
+    final u = _auth.currentUser;
+    if (u == null) return;
+    try {
+      await _sendVerification(u);
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(authMessage(e));
+    }
+  }
+
+  @override
+  Future<bool> checkEmailVerified() async {
+    final u = _auth.currentUser;
+    if (u == null) return false;
+    try {
+      await u.reload();
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(authMessage(e));
+    }
+    final fresh = _auth.currentUser;
+    if (fresh == null || !fresh.emailVerified) return false;
+    // Token baru membawa email_verified = true, yang diperiksa aturan Firestore.
+    await fresh.getIdToken(true);
+    return true;
+  }
 
   // ------------------------------------------------------------------ kepegawaian
 
