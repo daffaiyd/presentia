@@ -5,14 +5,14 @@
   const TILE_ATTRIBUTION = '&copy; OpenStreetMap contributors &copy; CARTO';
 
   const SITES = {
-    gudang: { name: 'Gudang Kalasan', at: [-7.7655, 110.475], radius: 120 },
+    gudang: { name: 'Proyek Kalasan', at: [-7.7655, 110.475], radius: 120 },
     prambanan: { name: 'Proyek Prambanan', at: [-7.7585, 110.4815], radius: 150 },
   };
   const AT_GUDANG = [-7.76525, 110.47522];
   const AT_PRAMBANAN = [-7.75865, 110.48135];
 
   const STEPS = [
-    { site: 'gudang', pos: AT_GUDANG, dist: '38 m dari titik', badge: 'Sedang bekerja', out: '—', where: 'Gudang Kalasan sejak 07.12', btn: 'Absen Pulang', note: false, done: false },
+    { site: 'gudang', pos: AT_GUDANG, dist: '38 m dari titik', badge: 'Sedang bekerja', out: '—', where: 'Proyek Kalasan sejak 07.12', btn: 'Absen Pulang', note: false, done: false },
     { site: 'prambanan', pos: AT_PRAMBANAN, dist: '22 m dari titik', badge: 'Sedang bekerja', out: '—', where: 'Proyek Prambanan sejak 11.40 · 2 lokasi hari ini', btn: 'Absen Pulang', note: true, done: false },
     { site: 'prambanan', pos: AT_PRAMBANAN, dist: '31 m dari titik', badge: 'Selesai', out: '17.04', where: '9 j 52 mnt di dua lokasi', btn: 'Presensi selesai', note: false, done: true },
   ];
@@ -73,8 +73,54 @@
   };
   let phoneVisible = true;
   if ('IntersectionObserver' in window) new IntersectionObserver(([e]) => { phoneVisible = e.isIntersecting; }).observe(document.querySelector('.phone'));
+  // Sebelum tiap langkah ponsel membuka layar Scan Wajah: kedip, gerakan kepala, bingkai berubah hijau, lalu
+  // Beranda menampilkan hasilnya. Jendela kamera tetap gelap tanpa gambar orang, sama seperti di aplikasi.
+  const ACTIONS = ['Absen Masuk', 'Pindah ke Proyek Prambanan', 'Absen Pulang'];
+  const scan = $('pScan');
+  const chip = $('scChip');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const whenVisible = async () => { while (document.hidden || !phoneVisible) await wait(400); };
+  const setChip = (text) => {
+    chip.textContent = text;
+    chip.animate([{ opacity: 0, transform: 'translate(-50%, 4px)' }, { opacity: 1, transform: 'translate(-50%, 0)' }], { duration: 240, easing: 'ease-out' });
+  };
+  const scanTo = async (i) => {
+    const s = STEPS[i];
+    const btn = $('pBtn');
+    btn.classList.remove('done');
+    btn.textContent = ACTIONS[i];
+    btn.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+    await wait(700);
+    btn.animate([{ transform: 'none' }, { transform: 'scale(.96)' }, { transform: 'none' }], { duration: 220, easing: 'ease-in-out' });
+    await wait(200);
+    $('scSub').textContent = `${ACTIONS[i]} · 7 Nov`;
+    $('scRadius').textContent = `Dalam radius · ${s.dist.replace(' dari titik', '')}`;
+    $('scSite').textContent = `${SITES[s.site].name} · Radius ${SITES[s.site].radius} m`;
+    scan.classList.remove('ok');
+    chip.textContent = 'Lihat lurus ke kamera';
+    scan.hidden = false;
+    await scan.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.16, 1, .3, 1)' }).finished;
+    await wait(500);
+    setChip('Kedipkan mata perlahan');
+    await wait(950);
+    setChip('Tolehkan kepala perlahan');
+    await wait(950);
+    scan.classList.add('ok');
+    setChip('Wajah cocok');
+    await wait(800);
+    show(i);
+    await scan.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], { duration: 260, easing: 'cubic-bezier(.4, 0, 1, 1)' }).finished;
+    scan.hidden = true;
+  };
   if (!reduced) {
-    setInterval(() => { if (!document.hidden && phoneVisible) show((current + 1) % STEPS.length); }, 4200);
+    (async () => {
+      await wait(2400);
+      for (;;) {
+        await whenVisible();
+        await scanTo((current + 1) % STEPS.length);
+        await wait(3400);
+      }
+    })();
   }
 
   // Tangkapan layar panel
