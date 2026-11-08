@@ -64,7 +64,7 @@ Presentia adalah sistem presensi untuk kontraktor konstruksi. Karyawan absen dar
 Penjelasan tiap halaman ada di bagian 5.
 
 ### Halaman depan
-- Judul "Absensi Pekerja Masa Kini" dengan contoh layar aplikasi yang bergerak sendiri: Scan Wajah, lalu
+- Judul "Presensi Pekerja Masa Kini" dengan contoh layar aplikasi yang bergerak sendiri: Scan Wajah, lalu
   Masuk, Pindah, dan Pulang.
 - Tombol **Buka panel admin** dan **Unduh aplikasi**, serta langkah "Cara mulai pakai Presentia".
 - Bagian fitur, cuplikan panel admin, privasi data wajah, dan Kru Saya. Semua contoh diberi label
