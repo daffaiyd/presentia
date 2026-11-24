@@ -15,10 +15,8 @@ dependencies:
   firebase_auth: ^5.3.1
   cloud_firestore: ^5.4.4
 
-  # Wajah
+  # Kamera (pratinjau) & gambar
   camera: ^0.11.0+2
-  google_mlkit_face_detection: ^0.11.0
-  tflite_flutter: ^0.12.1
   image: ^4.2.0
 
   # Lokasi & peta (OpenStreetMap)
@@ -45,8 +43,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/models/mobilefacenet.tflite
   fonts:
     - family: Inter
       fonts:

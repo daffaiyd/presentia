@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:provider/provider.dart';
 
 import '../core/formatters.dart';
@@ -9,8 +8,7 @@ import '../core/theme.dart';
 import '../data/session.dart';
 import '../models/attendance.dart';
 import '../models/models.dart';
-import '../services/face_camera.dart';
-import '../services/face_engine.dart';
+import '../services/face_recognition.dart';
 import '../services/face_store.dart';
 import '../widgets/common.dart';
 import '../widgets/viewfinder.dart';
@@ -20,6 +18,7 @@ enum _Phase { detecting, matching, verified, failed }
 
 /// "Scan Wajah" — liveness + pencocokan wajah sebelum presensi (masuk, pindah lokasi, pulang).
 /// [verifyOnly] dipakai untuk Absen Darurat: layar mengembalikan `true` bila wajah terverifikasi.
+/// Deteksi dan pencocokan dikerjakan [FaceRecognition]; layar ini hanya menampilkan alurnya.
 class FaceScanScreen extends StatefulWidget {
   final AttendanceAction action;
   final bool verifyOnly;
@@ -33,11 +32,10 @@ class FaceScanScreen extends StatefulWidget {
 
 class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObserver {
   static const _maxAttempts = 3;
-  final _cam = FaceCamera();
-  late List<LivenessStep> _steps;
+  final _face = FaceRecognition.instance;
+  late List<FaceStep> _steps;
   int _stepIndex = 0;
-  late final LivenessTracker _tracker;
-  List<List<double>> _enrolled = [];
+  String? _template;
   _Phase _phase = _Phase.detecting;
   int _attempts = 0;
   String? _hint;
@@ -45,83 +43,90 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
   bool _faceSeen = false;
   bool _submitting = false;
 
+  /// Naik setiap kali alur liveness dihentikan, agar alur lama berhenti sendiri.
+  int _run = 0;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _steps = _newChallenge();
-    _tracker = LivenessTracker(_steps.first);
     _start();
   }
 
   /// Kedip + satu gerakan acak agar rekaman video/foto tidak dapat dipakai.
-  List<LivenessStep> _newChallenge() {
-    final extra = math.Random().nextBool() ? LivenessStep.turn : LivenessStep.smile;
-    return [LivenessStep.blink, extra];
+  List<FaceStep> _newChallenge() {
+    final extra = math.Random().nextBool() ? FaceStep.turn : FaceStep.smile;
+    return [FaceStep.blink, extra];
   }
 
   Future<void> _start() async {
     final s = context.read<Session>();
-    if (!s.isDemo) _enrolled = await FaceStore.load(s.person!.uid);
-    final err = await _cam.init();
+    if (!s.isDemo) _template = await FaceStore.load(s.person!.uid);
+    final err = await _face.open();
     if (!mounted) return;
     if (err != null) {
       setState(() => _cameraError = err);
       return;
     }
-    if (!s.isDemo && _enrolled.isEmpty) {
+    if (!s.isDemo && _template == null) {
       setState(() => _cameraError = 'Data wajah tidak ditemukan di perangkat ini. Hubungi admin proyek.');
       return;
     }
-    _cam.onFaces = _onFaces;
     setState(() {});
-    await _cam.startStream();
+    _liveness();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
-      if (_cam.ready && _phase == _Phase.detecting) _cam.stopStream();
+      if (_phase == _Phase.detecting) {
+        _run++;
+        _face.cancel();
+      }
     } else if (state == AppLifecycleState.resumed) {
       if (_cameraError != null && _cameraError!.startsWith('Izin kamera')) {
         _cameraError = null;
         _start();
-      } else if (_cam.ready && _phase == _Phase.detecting) {
-        _cam.startStream();
+      } else if (_face.controller != null && _phase == _Phase.detecting) {
+        _liveness();
       }
     }
   }
 
   @override
   void dispose() {
+    _run++;
     WidgetsBinding.instance.removeObserver(this);
-    _cam.dispose();
+    _face.close();
     super.dispose();
   }
 
-  void _onFaces(List<Face> faces, Size upright) {
-    if (!mounted || _phase != _Phase.detecting) return;
-    String? hint;
-    if (faces.isEmpty) {
-      hint = 'Wajah belum terdeteksi';
-      _faceSeen = false;
-    } else if (faces.length > 1) {
-      hint = 'Pastikan hanya satu wajah di bingkai';
-    } else {
-      _faceSeen = true;
-      hint = framingHint(faces.first, upright);
-      if (hint == null && _tracker.feed(faces.first)) {
-        if (_stepIndex < _steps.length - 1) {
+  /// Menunggu langkah liveness satu per satu, lalu mencocokkan wajah.
+  Future<void> _liveness() async {
+    final run = ++_run;
+    bool live() => mounted && run == _run;
+    while (true) {
+      final result = await _face.waitForStep(
+        _steps[_stepIndex],
+        onHint: (h) {
+          if (live() && h != _hint) setState(() => _hint = h);
+        },
+        onFace: (seen) {
+          if (live() && seen != _faceSeen) setState(() => _faceSeen = seen);
+        },
+      );
+      if (result == StepResult.cancelled || !live()) return;
+      if (_stepIndex < _steps.length - 1) {
+        setState(() {
           _stepIndex++;
-          _tracker.reset(_steps[_stepIndex]);
-          setState(() => _hint = null);
-          return;
-        }
-        _match();
-        return;
+          _hint = null;
+        });
+        continue;
       }
+      break;
     }
-    if (hint != _hint) setState(() => _hint = hint);
+    _match();
   }
 
   Future<void> _match() async {
@@ -130,17 +135,16 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
       _hint = null;
     });
     final s = context.read<Session>();
-    final r = await _cam.captureEmbedding();
+    final r = await _face.capture();
     if (!mounted) return;
     var ok = false;
     String? hint;
     if (!r.ok) {
-      hint = embedErrorText(r.error);
+      hint = r.error;
     } else if (s.isDemo) {
       ok = true; // akun demo tidak memiliki data wajah
     } else {
-      final score = FaceEngine.matchScore(r.vector!, _enrolled);
-      ok = score >= kFaceMatchThreshold;
+      ok = _face.score(r, _template!) >= _face.threshold;
       if (!ok) hint = 'Wajah belum cocok. Coba lagi dengan cahaya cukup.';
     }
 
@@ -159,15 +163,14 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
     _restartChallenge(hint);
   }
 
-  Future<void> _restartChallenge(String? hint) async {
+  void _restartChallenge(String? hint) {
     _steps = _newChallenge();
     _stepIndex = 0;
-    _tracker.reset(_steps.first);
     setState(() {
       _phase = _Phase.detecting;
       _hint = hint;
     });
-    await _cam.startStream();
+    _liveness();
   }
 
   void _retryAll() {
@@ -271,7 +274,7 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
                 const Text('Pastikan wajah terlihat jelas dan cukup terang.', style: T.bodyMuted),
                 const SizedBox(height: 16),
                 Viewfinder(
-                  controller: _cam.controller,
+                  controller: _face.controller,
                   instruction: instruction,
                   instructionIcon: _hint != null && _phase == _Phase.detecting ? Icons.info_outline_rounded : step.icon,
                   success: _phase == _Phase.verified,

@@ -424,8 +424,9 @@ class Session extends ChangeNotifier {
     await _resolve();
   }
 
-  Future<void> completeFaceEnrollment(List<List<double>> vectors) async {
-    await FaceStore.save(person!.uid, vectors);
+  /// [template] berasal dari [FaceRecognition.buildTemplate]; disimpan hanya di perangkat.
+  Future<void> completeFaceEnrollment(String template) async {
+    await FaceStore.save(person!.uid, template);
     try {
       await repo!.markFaceRegistered(ref!);
     } catch (_) {}

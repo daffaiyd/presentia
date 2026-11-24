@@ -1,5 +1,11 @@
 # Presentia — project notes for Claude
 
+> **Branch `collab-face-recognition`:** this branch has the whole app WITHOUT the face recognition engine, for the
+> team that implements it. The face screens call the `FaceRecognition` interface
+> (`lib/services/face_recognition.dart`); until a real implementation is plugged in, a placeholder
+> passes every liveness step and accepts every face. Contract and rules: `docs/FACE_INTERFACE.md`.
+> The ML Kit + MobileFaceNet engine described below lives only on `main`.
+
 Multi-company, face-verified attendance for construction contractors.
 - **Mobile app (Flutter)** for the contractor's own employees.
 - **Web panel** (`panel/`, static JS + Firebase JS SDK, Firebase Hosting) for each company's admins.
@@ -26,7 +32,7 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
   - the web panel;
   - Kru Saya: the mandor's private crew attendance (panel: "Mandor" checkbox on the employee).
 - **Verified:**
-  - `flutter analyze` is clean apart from 2 old info hints in `face_camera.dart` / `face_engine.dart`;
+  - `flutter analyze` is clean (on `collab-face-recognition`; `main` has 2 old info hints in its face engine files);
   - `flutter test` passes (10 attendance-logic tests + 5 crew-recap tests);
   - `flutter build apk --debug` succeeds;
   - `tests/rules` passes (31 Firestore rules tests in the emulator);
@@ -113,9 +119,9 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
     (lateness, night shifts, early leave / overtime, shifts and visits) and must match
     `panel/lib/attendance.js`.
   - Face:
-    - `services/face_engine.dart`: ML Kit detection, MobileFaceNet TFLite embedding, and the liveness
-      tracker. Match threshold `kFaceMatchThreshold = 0.62`.
-    - `services/face_camera.dart`: the camera stream.
+    - `services/face_recognition.dart` (`collab-face-recognition`): the `FaceRecognition` interface the face screens use,
+      plus `PlaceholderFaceRecognition`. On `main` the engine is `services/face_engine.dart` (ML Kit,
+      MobileFaceNet TFLite, liveness tracker, threshold 0.62) and `services/face_camera.dart`.
   - Attendance events are immutable, with IDs made on the phone so an offline retry is safe.
   - Photos are compressed on the phone (`compressPhoto` in `leave_request_screen.dart`) into
     `requestPhotos`.

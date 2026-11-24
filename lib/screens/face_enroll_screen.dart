@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme.dart';
 import '../data/session.dart';
-import '../services/face_camera.dart';
-import '../services/face_engine.dart';
+import '../services/face_recognition.dart';
 import '../widgets/common.dart';
 import '../widgets/viewfinder.dart';
 
 /// "Kenali wajah Anda" — perekaman wajah otomatis pada login pertama.
 /// Tidak ada tombol rekam: wajah direkam sendiri setelah tiap gerakan liveness terdeteksi.
+/// Deteksi dan perekaman dikerjakan [FaceRecognition]; layar ini hanya menampilkan alurnya.
 class FaceEnrollScreen extends StatefulWidget {
   const FaceEnrollScreen({super.key});
 
@@ -19,17 +18,19 @@ class FaceEnrollScreen extends StatefulWidget {
 }
 
 class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBindingObserver {
-  static const _steps = [LivenessStep.straight, LivenessStep.blink, LivenessStep.turn];
+  static const _steps = [FaceStep.straight, FaceStep.blink, FaceStep.turn];
   static const _total = 3;
 
-  final _cam = FaceCamera();
-  final _tracker = LivenessTracker(LivenessStep.straight);
-  final List<List<double>> _samples = [];
+  final _face = FaceRecognition.instance;
+  final List<FaceSample> _samples = [];
   String? _hint;
   String? _cameraError;
   bool _capturing = false;
   bool _finishing = false;
   bool _faceSeen = false;
+
+  /// Naik setiap kali alur perekaman dihentikan, agar alur lama berhenti sendiri.
+  int _run = 0;
 
   @override
   void initState() {
@@ -39,89 +40,78 @@ class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBinding
   }
 
   Future<void> _start() async {
-    final err = await _cam.init();
+    final err = await _face.open();
     if (!mounted) return;
     if (err != null) {
       setState(() => _cameraError = err);
       return;
     }
-    _cam.onFaces = _onFaces;
     setState(() {});
-    await _cam.startStream();
+    _record();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
-      if (_cam.ready && !_capturing && !_finishing) _cam.stopStream();
+      if (!_capturing && !_finishing) {
+        _run++;
+        _face.cancel();
+      }
     } else if (state == AppLifecycleState.resumed) {
       if (_cameraError != null) {
         _cameraError = null;
         _start();
-      } else if (_cam.ready && !_capturing && !_finishing) {
-        _cam.startStream();
+      } else if (_face.controller != null && !_capturing && !_finishing) {
+        _record();
       }
     }
   }
 
   @override
   void dispose() {
+    _run++;
     WidgetsBinding.instance.removeObserver(this);
-    _cam.dispose();
+    _face.close();
     super.dispose();
   }
 
-  void _onFaces(List<Face> faces, Size upright) {
-    if (!mounted || _capturing || _finishing) return;
-    String? hint;
-    if (faces.isEmpty) {
-      hint = 'Wajah belum terdeteksi';
-      _faceSeen = false;
-    } else if (faces.length > 1) {
-      hint = 'Pastikan hanya satu wajah di bingkai';
-    } else {
-      _faceSeen = true;
-      hint = framingHint(faces.first, upright);
-      if (hint == null && _tracker.feed(faces.first)) {
-        _capture();
-        return;
-      }
-    }
-    if (hint != _hint) setState(() => _hint = hint);
-  }
-
-  Future<void> _capture() async {
-    setState(() {
-      _capturing = true;
-      _hint = null;
-    });
-    final r = await _cam.captureEmbedding();
-    if (!mounted) return;
-    if (r.ok) {
-      final v = r.vector!;
-      if (_samples.isNotEmpty && FaceEngine.cosine(v, _samples.first) < 0.45) {
-        _samples.clear();
-        _hint = 'Wajah berubah. Perekaman diulang dari awal.';
-      } else {
-        _samples.add(v);
-      }
-    } else {
-      _hint = embedErrorText(r.error);
-    }
-
-    if (_samples.length >= _total) {
+  /// Menunggu tiap langkah liveness, lalu merekam satu sampel setelah setiap langkah.
+  Future<void> _record() async {
+    final run = ++_run;
+    bool live() => mounted && run == _run;
+    while (_samples.length < _total) {
+      final result = await _face.waitForStep(
+        _steps[_samples.length],
+        onHint: (h) {
+          if (live() && h != _hint) setState(() => _hint = h);
+        },
+        onFace: (seen) {
+          if (live() && seen != _faceSeen) setState(() => _faceSeen = seen);
+        },
+      );
+      if (result == StepResult.cancelled || !live()) return;
       setState(() {
-        _finishing = true;
-        _capturing = false;
+        _capturing = true;
+        _hint = null;
       });
-      final vectors = [FaceEngine.mean(_samples), ..._samples];
-      await context.read<Session>().completeFaceEnrollment(vectors);
-      return;
+      final sample = await _face.capture();
+      if (!live()) return;
+      String? hint;
+      if (!sample.ok) {
+        hint = sample.error;
+      } else if (_samples.isNotEmpty && !_face.sameFace(_samples.first, sample)) {
+        _samples.clear();
+        hint = 'Wajah berubah. Perekaman diulang dari awal.';
+      } else {
+        _samples.add(sample);
+      }
+      setState(() {
+        _capturing = false;
+        _hint = hint;
+      });
     }
-
-    _tracker.reset(_steps[_samples.length]);
-    setState(() => _capturing = false);
-    await _cam.startStream();
+    setState(() => _finishing = true);
+    await context.read<Session>().completeFaceEnrollment(_face.buildTemplate(_samples));
   }
 
   Future<void> _cancel() async {
@@ -170,7 +160,7 @@ class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBinding
                   const Text('Wajah disimpan otomatis untuk presensi berikutnya.', style: T.bodyMuted),
                   const SizedBox(height: 16),
                   Viewfinder(
-                    controller: _cam.controller,
+                    controller: _face.controller,
                     instruction: instruction,
                     instructionIcon: _hint != null ? Icons.info_outline_rounded : step.icon,
                     success: _finishing,

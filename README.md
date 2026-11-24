@@ -140,8 +140,8 @@ npx --yes http-server landing -p 5050 -c-1
   after each one. The samples become 192-dim MobileFaceNet vectors, stored **only on the phone** (encrypted
   secure storage). Nothing about the face is uploaded.
 - **Attendance.**
-  - A random liveness challenge (blink + turn or smile) is followed by face matching (cosine ≥ 0.62,
-    `kFaceMatchThreshold` in `lib/services/face_engine.dart`).
+  - A random liveness challenge (blink + turn or smile) is followed by face matching (on `main`: cosine ≥ 0.62 in
+    `lib/services/face_engine.dart`; on `collab-face-recognition`: the `FaceRecognition` implementation, see `docs/FACE_INTERFACE.md`).
   - **Masuk** (check in) requires being inside the radius of one of your assigned projects, unless your
     policy is *flexible*.
   - **Pindah** (switch site) checks you out of one site and into another in a single step.
@@ -172,6 +172,6 @@ panel that uses a service-account key. They manage the old data model (`loginInd
 manage companies through the web panel instead.
 
 ## Credits
-- Face embedding model: MobileFaceNet TFLite from [FaceRecognitionAuth](https://github.com/MCarlomagno/FaceRecognitionAuth) (BSD-3-Clause, see `assets/models/MOBILEFACENET_LICENSE.txt`).
+- Face embedding model (`main` only; the `collab-face-recognition` branch ships no model): MobileFaceNet TFLite from [FaceRecognitionAuth](https://github.com/MCarlomagno/FaceRecognitionAuth) (BSD-3-Clause).
 - Font: Inter (SIL OFL, see `assets/fonts/OFL.txt`).
 - Map tiles: © OpenStreetMap contributors, © CARTO.
