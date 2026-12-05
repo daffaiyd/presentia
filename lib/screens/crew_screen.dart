@@ -51,7 +51,7 @@ class _CrewScreenState extends State<CrewScreen> {
   /// Lembar hari ini, dibuat bila belum ada (proyek diambil dari presensi mandor).
   CrewDay _sheet() {
     final existing = _day;
-    if (existing != null) return existing;
+    if (existing != null && existing.date == Fmt.dateKey(_date)) return existing;
     final s = context.read<Session>();
     final p = s.crewProject;
     return CrewDay(
@@ -114,7 +114,7 @@ class _CrewScreenState extends State<CrewScreen> {
           builder: (context, crewSnap) => StreamBuilder<CrewDay?>(
             stream: _dayStream,
             builder: (context, daySnap) {
-              if (daySnap.hasData || daySnap.connectionState == ConnectionState.active) _day = daySnap.data ?? _day;
+              _day = crewSheetFor(Fmt.dateKey(_date), _day, daySnap.data);
               final crew = crewSnap.data ?? const <CrewWorker>[];
               final day = _day;
               final entries = day?.entries ?? const <String, CrewEntry>{};

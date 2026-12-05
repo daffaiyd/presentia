@@ -27,7 +27,7 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
   - Kru Saya: the mandor's private crew attendance (panel: "Mandor" checkbox on the employee).
 - **Verified:**
   - `flutter analyze` is clean apart from 2 old info hints in `face_camera.dart` / `face_engine.dart`;
-  - `flutter test` passes (10 attendance-logic tests + 5 crew-recap tests);
+  - `flutter test` passes (10 attendance-logic tests + 6 crew tests + 2 navigation tests);
   - `flutter build apk --debug` succeeds;
   - `tests/rules` passes (31 Firestore rules tests in the emulator);
   - the panel was driven end to end against the emulators, with a Node script playing the app side.
