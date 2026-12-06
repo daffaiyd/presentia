@@ -21,7 +21,7 @@ export function renderAuth() {
         <div>
           <h1>Presensi karyawan proyek, terverifikasi wajah dan lokasi.</h1>
         </div>
-        <div class="small" style="color:rgba(255,255,255,.6)">Aplikasi karyawan tersedia di Android.</div>
+        <div class="small" style="color:rgba(255,255,255,.72)">Aplikasi karyawan tersedia di Android.</div>
         <div class="ring"></div><div class="ring r2"></div>
       </section>
       <section class="auth-main"><div class="auth-card" id="authCard"></div></section>

@@ -56,5 +56,87 @@ void main() {
       expect(parseLatestRelease({'tag_name': 'v1.0.3', 'prerelease': true}, '1.0.2'), isNull);
       expect(parseLatestRelease({'tag_name': 'v1.0.2'}, '1.0.2'), isNull);
     });
+
+    test('parses min_version directive from release notes and strips it from display notes', () {
+      final required = parseLatestRelease(
+        {
+          'tag_name': 'v2.0.0',
+          'body': 'min_version: 2.0.0\n\n- Brankas wajah terenkripsi\n- Presensi rekan',
+          'assets': [],
+        },
+        '1.0.2',
+      );
+      expect(required, isNotNull);
+      expect(required!.minVersion, '2.0.0');
+      expect(required.required, isTrue);
+      expect(required.notes, '- Brankas wajah terenkripsi\n- Presensi rekan');
+
+      final optional = parseLatestRelease(
+        {
+          'tag_name': 'v2.1.0',
+          'body': 'min_version: 2.0.0\n- Perbaikan kecil',
+          'assets': [],
+        },
+        '2.0.0',
+      );
+      expect(optional, isNotNull);
+      expect(optional!.minVersion, '2.0.0');
+      expect(optional.required, isFalse);
+      expect(optional.notes, '- Perbaikan kecil');
+    });
+  });
+
+  group('parseRemoteAppConfig & mergeUpdates', () {
+    test('marks update required when installed version is below minVersion', () {
+      final u = parseRemoteAppConfig(
+        {
+          'minVersion': '2.0.0',
+          'latestVersion': '2.0.1',
+          'message': 'Pembaruan keamanan wajib dipasang.',
+          'downloadUrl': 'https://presentia.my.id/presentia.apk',
+        },
+        '1.0.2',
+      );
+      expect(u, isNotNull);
+      expect(u!.required, isTrue);
+      expect(u.minVersion, '2.0.0');
+      expect(u.latestVersion, '2.0.1');
+      expect(u.notes, 'Pembaruan keamanan wajib dipasang.');
+      expect(u.downloadUrl, 'https://presentia.my.id/presentia.apk');
+    });
+
+    test('returns optional update when installed meets minVersion but trails latestVersion', () {
+      final u = parseRemoteAppConfig({'minVersion': '2.0.0', 'latestVersion': '2.1.0'}, '2.0.0');
+      expect(u, isNotNull);
+      expect(u!.required, isFalse);
+      expect(u.latestVersion, '2.1.0');
+    });
+
+    test('returns null when installed version is up to date', () {
+      expect(parseRemoteAppConfig({'minVersion': '2.0.0', 'latestVersion': '2.0.0'}, '2.0.0'), isNull);
+    });
+
+    test('merges GitHub release with remote Firestore required flag', () {
+      final gh = parseLatestRelease(
+        {
+          'tag_name': 'v2.0.0',
+          'body': '- Fitur baru',
+          'assets': [
+            {
+              'name': 'presentia.apk',
+              'browser_download_url': 'https://github.com/daffaiyd/presentia-app/releases/download/v2.0.0/presentia.apk',
+            },
+          ],
+        },
+        '1.0.2',
+      );
+      final remote = parseRemoteAppConfig({'minVersion': '2.0.0', 'message': 'Wajib perbarui.'}, '1.0.2');
+      final merged = mergeUpdates(gh, remote);
+      expect(merged, isNotNull);
+      expect(merged!.required, isTrue);
+      expect(merged.latestVersion, '2.0.0');
+      expect(merged.downloadUrl, 'https://github.com/daffaiyd/presentia-app/releases/download/v2.0.0/presentia.apk');
+      expect(merged.notes, 'Wajib perbarui.');
+    });
   });
 }

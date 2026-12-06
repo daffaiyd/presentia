@@ -10,7 +10,9 @@ import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/security_questions_screen.dart';
 import 'screens/verify_email_screen.dart';
+import 'services/update_service.dart';
 import 'widgets/common.dart';
+import 'widgets/update_sheet.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -56,6 +58,22 @@ class _RootGateState extends State<_RootGate> {
 
   @override
   Widget build(BuildContext context) {
+    final requiredUpdate = context.select<Session, AppUpdate?>((s) => s.requiresUpdate ? s.availableUpdate : null);
+    if (requiredUpdate != null) {
+      if (_last == AppStage.ready) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => rootNavigatorKey.currentState?.popUntil((r) => r.isFirst));
+      }
+      _last = null;
+      return KeyedSubtree(
+        key: const ValueKey('update_required'),
+        child: UpdateRequiredScreen(
+          update: requiredUpdate,
+          onRetry: () async {
+            await context.read<Session>().checkForUpdate(manual: true);
+          },
+        ),
+      );
+    }
     final stage = context.select<Session, AppStage>((s) => s.stage);
     if (_last == AppStage.ready && stage != AppStage.ready) {
       // Tutup layar yang dibuka di atas beranda (scan, detail, dll.) milik sesi sebelumnya.

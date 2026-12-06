@@ -56,12 +56,12 @@ beforeEach(async () => {
 const event = (over = {}) => ({
   employeeId: ANDI, uid: 'andi', date: '2026-11-05', month: '2026-11', kind: 'masuk', projectId: 'p1', projectName: 'Proyek 1',
   time: now(), serverTime: serverTimestamp(), lat: -6.2, lng: 106.8, accuracy: 8, distance: 12, inRadius: true,
-  source: 'normal', deviceId: '', requestId: null, lateMinutes: 0, ...over,
+  source: 'normal', deviceId: '', requestId: null, lateMinutes: 0, appVersion: 2, ...over,
 });
 const request = (over = {}) => ({
   type: 'izin', category: 'keluarga', employeeId: ANDI, uid: 'andi', employeeName: 'Andi', employeeNo: 'K-001', position: 'Pelaksana',
   approverId: BUDI, approverName: 'Budi', projectId: 'p1', projectName: 'Proyek 1', reason: 'Acara keluarga',
-  status: 'menunggu', createdAt: now(), reviewedBy: null, hasPhoto: false, ...over,
+  status: 'menunggu', createdAt: now(), reviewedBy: null, hasPhoto: false, appVersion: 2, ...over,
 });
 
 // ------------------------------------------------------------------ verifikasi email
@@ -144,11 +144,11 @@ async function makeInvite(code, over = {}) {
   }));
 }
 
-function redeemBatch(f, uid, code, eid = CITRA) {
+function redeemBatch(f, uid, code, eid = CITRA, empExtra = { appVersion: 2 }) {
   const b = writeBatch(f);
   b.update(doc(f, `invites/${code}`), { usedBy: uid, usedAt: serverTimestamp() });
   b.update(doc(f, `companies/${CID}/employees/${eid}`), {
-    uid, linkedEmail: `${uid}@x.id`, linkedAt: serverTimestamp(), linkedVia: code,
+    uid, linkedEmail: `${uid}@x.id`, linkedAt: serverTimestamp(), linkedVia: code, ...empExtra,
   });
   b.update(doc(f, `users/${uid}`), { employment: { companyId: CID, employeeId: eid, companyName: 'PT Cipta' } });
   b.set(doc(f, `users/${uid}/employments/${CID}_${eid}`), {
@@ -200,7 +200,7 @@ test('face registration: employee marks registered once; only admin resets face 
     await updateDoc(doc(ctx.firestore(), `companies/${CID}/employees/${ANDI}`), { faceRegistered: false });
   });
   const ref = doc(db('andi'), `companies/${CID}/employees/${ANDI}`);
-  await assertSucceeds(updateDoc(ref, { faceRegistered: true, faceRegisteredAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { faceRegistered: true, faceRegisteredAt: serverTimestamp(), appVersion: 2 }));
   await assertFails(updateDoc(ref, { supervisorId: null }));
   await assertFails(updateDoc(ref, { faceRegistered: false }));
   await assertSucceeds(updateDoc(doc(db('owner'), `companies/${CID}/employees/${ANDI}`), { faceRegistered: false }));
@@ -468,4 +468,121 @@ test('attendance via colleague phone (source=rekan) requires valid SHA-256 rekan
   await assertFails(setDoc(doc(db('budi'), `companies/${CID}/attendance/rk6`), rekanEv({ time: inDays(-1) })));
   // orang luar -> ditolak
   await assertFails(setDoc(doc(db('eve'), `companies/${CID}/attendance/rk7`), rekanEv({ recordedByUid: 'eve' })));
+});
+
+// ------------------------------------------------------------------ versi APK mobile & config/app
+
+const omitAppVersion = (obj) => {
+  const copy = { ...obj };
+  delete copy.appVersion;
+  return copy;
+};
+
+test('old mobile APK writes (missing appVersion, appVersion < 2, or non-int) are denied', async () => {
+  // 1. Self attendance (normal & offline)
+  const fAndi = db('andi');
+  await assertFails(setDoc(doc(fAndi, `companies/${CID}/attendance/old-1`), omitAppVersion(event())));
+  await assertFails(setDoc(doc(fAndi, `companies/${CID}/attendance/old-2`), event({ appVersion: 1 })));
+  await assertFails(setDoc(doc(fAndi, `companies/${CID}/attendance/old-3`), event({ appVersion: '2' })));
+  await assertFails(setDoc(doc(fAndi, `companies/${CID}/attendance/old-4`), event({ appVersion: null })));
+  await assertFails(setDoc(doc(fAndi, `companies/${CID}/attendance/old-5`), omitAppVersion(event({ source: 'offline', time: inDays(-1) }))));
+  await assertFails(setDoc(doc(fAndi, `companies/${CID}/attendance/old-6`), event({ source: 'offline', time: inDays(-1), appVersion: 1 })));
+
+  // 2. Colleague attendance (rekan)
+  const secret = 'andi-colleague-secret';
+  await assertSucceeds(setDoc(doc(fAndi, `companies/${CID}/faceVaults/${ANDI}`), vaultDoc({ secretHash: sha256B64(secret) })));
+  const rekanEv = (over = {}) => event({
+    employeeId: ANDI, uid: 'andi', source: 'rekan',
+    recordedByUid: 'budi', recordedByName: 'Budi', rekanProof: secret, ...over,
+  });
+  await assertFails(setDoc(doc(db('budi'), `companies/${CID}/attendance/old-rk1`), omitAppVersion(rekanEv())));
+  await assertFails(setDoc(doc(db('budi'), `companies/${CID}/attendance/old-rk2`), rekanEv({ appVersion: 1 })));
+  await assertFails(setDoc(doc(db('budi'), `companies/${CID}/attendance/old-rk3`), rekanEv({ appVersion: '2' })));
+
+  // 3. Request creation
+  await assertFails(setDoc(doc(fAndi, `companies/${CID}/requests/old-r1`), omitAppVersion(request())));
+  await assertFails(setDoc(doc(fAndi, `companies/${CID}/requests/old-r2`), request({ appVersion: 1 })));
+  await assertFails(setDoc(doc(fAndi, `companies/${CID}/requests/old-r3`), request({ appVersion: '2' })));
+
+  // 4. Employee invite linking
+  await makeInvite('APKV2345');
+  await assertFails(redeemBatch(db('citra'), 'citra', 'APKV2345', CITRA, {}));
+  await assertFails(redeemBatch(db('citra'), 'citra', 'APKV2345', CITRA, { appVersion: 1 }));
+  await assertFails(redeemBatch(db('citra'), 'citra', 'APKV2345', CITRA, { appVersion: '2' }));
+  // Versi baru (appVersion: 2) berhasil
+  await assertSucceeds(redeemBatch(db('citra'), 'citra', 'APKV2345', CITRA, { appVersion: 2 }));
+
+  // 5. Face registration update
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), `companies/${CID}/employees/${ANDI}`), { faceRegistered: false });
+  });
+  const empRef = doc(fAndi, `companies/${CID}/employees/${ANDI}`);
+  await assertFails(updateDoc(empRef, { faceRegistered: true, faceRegisteredAt: serverTimestamp() }));
+  await assertFails(updateDoc(empRef, { faceRegistered: true, faceRegisteredAt: serverTimestamp(), appVersion: 1 }));
+  await assertFails(updateDoc(empRef, { faceRegistered: true, faceRegisteredAt: serverTimestamp(), appVersion: '2' }));
+  await assertSucceeds(updateDoc(empRef, { faceRegistered: true, faceRegisteredAt: serverTimestamp(), appVersion: 2 }));
+});
+
+test('web admin writes succeed without appVersion (manual, darurat approval, employee updates, admin invite)', async () => {
+  // 1. Admin manual attendance without appVersion
+  await assertSucceeds(setDoc(
+    doc(db('owner'), `companies/${CID}/attendance/man-1`),
+    omitAppVersion(event({ source: 'manual' })),
+  ));
+
+  // 2. Admin darurat request approval without appVersion on attendance event
+  await assertSucceeds(setDoc(doc(db('andi'), `companies/${CID}/requests/rd-web`), request({ type: 'darurat', attendanceKind: 'masuk' })));
+  const fOwner = db('owner');
+  const bDarurat = writeBatch(fOwner);
+  bDarurat.update(doc(fOwner, `companies/${CID}/requests/rd-web`), { status: 'disetujui', reviewedBy: 'owner', reviewedByName: 'Owner', reviewedAt: serverTimestamp() });
+  bDarurat.set(doc(fOwner, `companies/${CID}/attendance/rd-web`), omitAppVersion(event({ source: 'darurat', requestId: 'rd-web', deviceId: '', inRadius: false })));
+  await assertSucceeds(bDarurat.commit());
+
+  // 3. Admin employee updates without appVersion (even after employee doc has appVersion: 2)
+  await assertSucceeds(updateDoc(doc(fOwner, `companies/${CID}/employees/${ANDI}`), { position: 'Kepala Proyek', isMandor: true }));
+  await assertSucceeds(updateDoc(doc(fOwner, `companies/${CID}/employees/${ANDI}`), { faceRegistered: false }));
+
+  // 4. Admin invite redemption without appVersion
+  await assertSucceeds(setDoc(doc(fOwner, 'invites/WEB23456'), {
+    companyId: CID, companyName: 'PT Cipta', type: 'admin', createdBy: 'owner', createdAt: now(), expiresAt: inDays(7), usedBy: null,
+  }));
+  const fEve = db('eve');
+  const bAdmin = writeBatch(fEve);
+  bAdmin.update(doc(fEve, 'invites/WEB23456'), { usedBy: 'eve', usedAt: serverTimestamp() });
+  bAdmin.set(doc(fEve, `companies/${CID}/admins/eve`), { uid: 'eve', role: 'admin', name: 'Eve', email: 'eve@x.id', invite: 'WEB23456' });
+  await assertSucceeds(bAdmin.commit());
+});
+
+test('config/app is publicly get-readable only; list, writes, and other config docs are denied', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await setDoc(doc(f, 'config/app'), {
+      minVersion: '1.1.0',
+      latestVersion: '1.1.0',
+      downloadUrl: 'https://github.com/daffaiyd/presentia-app/releases/latest/download/presentia.apk',
+      message: 'Pembaruan wajib tersedia.',
+    });
+    await setDoc(doc(f, 'config/other'), { secret: true });
+  });
+
+  // config/app get: diizinkan untuk publik (belum login), belum verifikasi, karyawan, dan admin
+  await assertSucceeds(getDoc(doc(db(null), 'config/app')));
+  await assertSucceeds(getDoc(doc(dbUnverified('andi'), 'config/app')));
+  await assertSucceeds(getDoc(doc(db('andi'), 'config/app')));
+  await assertSucceeds(getDoc(doc(db('owner'), 'config/app')));
+
+  // config/{other} get: ditolak untuk semua
+  for (const who of [null, 'andi', 'owner']) {
+    await assertFails(getDoc(doc(db(who), 'config/other')));
+  }
+
+  // list /config dan semua write pada config/app maupun config/other: ditolak untuk semua
+  for (const who of [null, 'andi', 'owner']) {
+    const f = db(who);
+    await assertFails(getDocs(collection(f, 'config')));
+    await assertFails(setDoc(doc(f, 'config/app'), { minVersion: '0.0.1' }));
+    await assertFails(updateDoc(doc(f, 'config/app'), { minVersion: '0.0.1' }));
+    await assertFails(deleteDoc(doc(f, 'config/app')));
+    await assertFails(setDoc(doc(f, 'config/other'), { x: 1 }));
+  }
 });

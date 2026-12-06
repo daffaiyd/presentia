@@ -16,6 +16,7 @@
   --disabled: #E6EBE9; --disabled-text: #A2ADA9;
   --tip-bg: #13201E; --tip-text: #fff; --tip-muted: rgba(255, 255, 255, .78);
   --hero-bg: #0E6B63; --backdrop: rgba(19, 32, 30, .45);
+  --seg-bg: #EDF1F0; --seg-active: #fff;
   --radius: 12px; --shadow: 0 1px 2px rgba(19, 32, 30, .04);
   --float-shadow: 0 12px 28px rgba(19, 32, 30, .12), 0 2px 6px rgba(19, 32, 30, .06);
 }
@@ -30,7 +31,8 @@
   --blue: #6B9EFF; --blue-soft: #18263F; --blue-line: #2B4473;
   --disabled: #202D2B; --disabled-text: #60716C;
   --tip-bg: #22312F; --tip-text: #E6EEEC; --tip-muted: rgba(230, 238, 236, .75);
-  --hero-bg: #0B4A44; --backdrop: rgba(4, 8, 8, .68);
+  --hero-bg: linear-gradient(160deg, #0D5750 0%, #083934 100%); --backdrop: rgba(4, 8, 8, .68);
+  --seg-bg: #141E1D; --seg-active: #213230;
   --shadow: 0 1px 2px rgba(0, 0, 0, .24);
   --float-shadow: 0 14px 32px rgba(0, 0, 0, .48), 0 2px 8px rgba(0, 0, 0, .28);
 }
@@ -46,7 +48,8 @@
     --blue: #6B9EFF; --blue-soft: #18263F; --blue-line: #2B4473;
     --disabled: #202D2B; --disabled-text: #60716C;
     --tip-bg: #22312F; --tip-text: #E6EEEC; --tip-muted: rgba(230, 238, 236, .75);
-    --hero-bg: #0B4A44; --backdrop: rgba(4, 8, 8, .68);
+    --hero-bg: linear-gradient(160deg, #0D5750 0%, #083934 100%); --backdrop: rgba(4, 8, 8, .68);
+    --seg-bg: #141E1D; --seg-active: #213230;
     --shadow: 0 1px 2px rgba(0, 0, 0, .24);
     --float-shadow: 0 14px 32px rgba(0, 0, 0, .48), 0 2px 8px rgba(0, 0, 0, .28);
   }
@@ -432,30 +435,31 @@ dialog.dlg::backdrop { background: var(--backdrop); }
 .toast.err { background: var(--red); color: #fff; }
 
 /* pengubah tema (Sistem / Terang / Gelap) */
-.theme-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+.theme-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--seg-bg); border: 1px solid var(--border); }
 .theme-switch button {
   border: 0; background: transparent; color: var(--muted); border-radius: 7px; padding: 6px 2px;
   font-size: 11px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap;
   transition: background .12s ease, color .12s ease;
 }
 .theme-switch button:hover { color: var(--text); }
-.theme-switch button.active { background: var(--surface); color: var(--primary); font-weight: 600; box-shadow: var(--shadow); }
+.theme-switch button.active { background: var(--seg-active); color: var(--primary); font-weight: 600; box-shadow: var(--shadow); }
 .theme-switch svg { width: 13px; height: 13px; flex: none; }
 
 /* ------------------------------------------------------------ halaman masuk */
 .auth { min-height: 100vh; display: grid; grid-template-columns: 1.05fr 1fr; }
-.auth-hero { background: var(--hero-bg); color: #fff; padding: 48px; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+.auth-hero { background: var(--hero-bg); color: #fff; padding: 48px; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; border-right: 1px solid var(--border); }
 .auth-hero h1 { font-size: 30px; line-height: 1.2; max-width: 440px; letter-spacing: -0.6px; }
 .auth-tag { margin-left: 4px; padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .28); color: #fff; font-size: 12px; font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
 .auth-hero .mark { background: rgba(255, 255, 255, .16); }
-.auth-hero .ring { position: absolute; right: -120px; bottom: -120px; width: 420px; height: 420px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .14); }
+.auth-hero .ring { position: absolute; right: -120px; bottom: -120px; width: 420px; height: 420px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .14); pointer-events: none; }
 .auth-hero .ring.r2 { right: -60px; bottom: -60px; width: 300px; height: 300px; }
 .auth-main { display: grid; place-items: center; padding: 32px 16px; }
 .auth-card { width: 100%; max-width: 380px; }
 .auth-card h2 { font-size: 20px; margin-bottom: 4px; }
-.tabs { display: flex; gap: 4px; background: var(--divider); padding: 4px; border-radius: 10px; margin: 18px 0; }
-.tabs button { flex: 1; border: 0; background: none; padding: 8px; border-radius: 6px; font-weight: 600; color: var(--muted); cursor: pointer; }
-.tabs button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.tabs { display: flex; gap: 4px; background: var(--seg-bg); border: 1px solid var(--border); padding: 4px; border-radius: 10px; margin: 18px 0; }
+.tabs button { flex: 1; border: 0; background: none; padding: 8px; border-radius: 6px; font-weight: 600; color: var(--muted); cursor: pointer; transition: background .12s ease, color .12s ease; }
+.tabs button:hover { color: var(--text); }
+.tabs button.active { background: var(--seg-active); color: var(--text); box-shadow: var(--shadow); }
 .or { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 12px; margin: 14px 0; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .stack { display: flex; flex-direction: column; gap: 12px; }
@@ -492,7 +496,7 @@ dialog.dlg::backdrop { background: var(--backdrop); }
   .me { border-top: 0; padding: 0; }
   main.page { padding: 16px 16px 32px; }
   .auth { grid-template-columns: 1fr; }
-  .auth-hero { padding: 28px 20px; }
+  .auth-hero { padding: 28px 20px; border-right: 0; border-bottom: 1px solid var(--border); }
   .auth-hero h1 { font-size: 24px; }
 }
 @media (max-width: 560px) {

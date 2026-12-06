@@ -26,9 +26,21 @@ String authMessage(FirebaseAuthException e) => switch (e.code) {
       _ => 'Gagal masuk. Coba lagi.',
     };
 
+/// Versi skema klien mobile yang dicek di `firestore.rules` untuk memblokir tulisan dari APK lama.
+const int kClientAppVersion = 2;
+
 class FirebaseRepository implements Repository {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+
+  /// Membaca dokumen publik `config/app` (bila ada) untuk pengecekan `minVersion`.
+  static Future<Map<String, dynamic>?> readAppConfig() async {
+    final s = await FirebaseFirestore.instance
+        .doc('config/app')
+        .get(const GetOptions(source: Source.serverAndCache))
+        .timeout(const Duration(seconds: 8));
+    return s.exists ? s.data() : null;
+  }
 
   @override
   bool get isDemo => false;
@@ -182,6 +194,7 @@ class FirebaseRepository implements Repository {
         'linkedEmail': me.email,
         'linkedAt': FieldValue.serverTimestamp(),
         'linkedVia': inv.code,
+        'appVersion': kClientAppVersion,
       });
     final ref = EmploymentRef(companyId: inv.companyId, employeeId: inv.employeeId, companyName: inv.companyName);
     batch.update(_db.collection('users').doc(me.uid), {'employment': ref.toMap()});
@@ -245,8 +258,11 @@ class FirebaseRepository implements Repository {
       _db.collection('${_c(cid)}/projects').snapshots().map((q) => q.docs.map((d) => Project.fromMap(d.id, d.data())).toList());
 
   @override
-  Future<void> markFaceRegistered(EmploymentRef r) =>
-      _emp(r).update({'faceRegistered': true, 'faceRegisteredAt': FieldValue.serverTimestamp()}).timeout(const Duration(seconds: 10), onTimeout: () {});
+  Future<void> markFaceRegistered(EmploymentRef r) => _emp(r).update({
+        'faceRegistered': true,
+        'faceRegisteredAt': FieldValue.serverTimestamp(),
+        'appVersion': kClientAppVersion,
+      }).timeout(const Duration(seconds: 10), onTimeout: () {});
 
   @override
   Future<FaceVault?> getFaceVault(String cid, String eid) async {
@@ -308,7 +324,9 @@ class FirebaseRepository implements Repository {
   Future<void> saveColleagueEvent(AttendanceEvent e, {VaultShiftHint? nextShift}) async {
     final now = FieldValue.serverTimestamp();
     final evRef = _db.doc('${_c(e.companyId)}/attendance/${e.id}');
-    final evData = Map<String, dynamic>.from(_fs(e.toMap()) as Map)..['serverTime'] = now;
+    final evData = Map<String, dynamic>.from(_fs(e.toMap()) as Map)
+      ..['serverTime'] = now
+      ..['appVersion'] = kClientAppVersion;
     final batch = _db.batch()..set(evRef, evData);
     if (nextShift != null) {
       batch.update(_db.doc('${_c(e.companyId)}/faceVaults/${e.employeeId}'), {
@@ -350,7 +368,9 @@ class FirebaseRepository implements Repository {
   @override
   Future<void> saveEvent(AttendanceEvent e) async {
     final ref = _db.doc('${_c(e.companyId)}/attendance/${e.id}');
-    final data = Map<String, dynamic>.from(_fs(e.toMap()) as Map)..['serverTime'] = FieldValue.serverTimestamp();
+    final data = Map<String, dynamic>.from(_fs(e.toMap()) as Map)
+      ..['serverTime'] = FieldValue.serverTimestamp()
+      ..['appVersion'] = kClientAppVersion;
     try {
       await ref.set(data).timeout(const Duration(seconds: 12));
     } on FirebaseException catch (ex) {
@@ -382,7 +402,8 @@ class FirebaseRepository implements Repository {
     final r = LeaveRequest.fromMap(ref.id, draft.toMap());
     final data = Map<String, dynamic>.from(_fs(r.toMap()) as Map)
       ..['createdAt'] = FieldValue.serverTimestamp()
-      ..['hasPhoto'] = photo != null;
+      ..['hasPhoto'] = photo != null
+      ..['appVersion'] = kClientAppVersion;
     final batch = _db.batch()..set(ref, data);
     if (photo != null) {
       batch.set(_db.doc('${_c(cid)}/requestPhotos/${ref.id}'), {'uid': r.uid, 'name': r.photoName ?? 'foto.jpg', 'data': base64Encode(photo)});

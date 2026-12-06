@@ -50,7 +50,7 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyChJSB_Nge-mqkqvbH808vK-T02yZiS5Lg',
+    apiKey: 'AIzaSyBFsLqvigIM3A6u08FG7ZLkOQi10gEe6Eg',
     appId: '1:183681052738:android:3633d0d4afd64a112c3ddb',
     messagingSenderId: '183681052738',
     projectId: 'presentia-app-zpkqm',

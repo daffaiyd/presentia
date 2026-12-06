@@ -87,7 +87,9 @@ class Session extends ChangeNotifier {
   String? _dismissedUpdateVersion;
   DateTime? _lastUpdateCheck;
 
-  bool get shouldPromptUpdate => availableUpdate != null && availableUpdate!.latestVersion != _dismissedUpdateVersion;
+  bool get requiresUpdate => !isDemo && availableUpdate?.required == true;
+  bool get shouldPromptUpdate =>
+      availableUpdate != null && !availableUpdate!.required && availableUpdate!.latestVersion != _dismissedUpdateVersion;
 
   String _todayKey = Fmt.dateKey(DateTime.now());
   StreamSubscription? _empSub, _projSub, _recentSub, _reqSub, _apprSub, _teamSub, _posSub, _connSub;
@@ -847,7 +849,10 @@ class Session extends ChangeNotifier {
     if (manual) notifyListeners();
     try {
       if (appVersion.isEmpty) appVersion = await UpdateService.currentVersion();
-      final res = await UpdateService.checkForUpdate(installedVersion: appVersion);
+      final res = await UpdateService.checkForUpdate(
+        installedVersion: appVersion,
+        readRemoteConfig: firebaseReady ? FirebaseRepository.readAppConfig : null,
+      );
       _lastUpdateCheck = DateTime.now();
       if (!res.failed) availableUpdate = res.update;
       return res;
