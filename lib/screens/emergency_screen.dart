@@ -93,7 +93,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                     radius: p?.radius ?? 100,
                     user: pos == null ? null : LatLng(pos.latitude, pos.longitude),
                     userAccuracy: pos?.accuracy,
-                    height: 160,
+                    height: 230,
                   ),
                   const SizedBox(height: 10),
                   Row(children: [

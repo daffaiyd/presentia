@@ -82,7 +82,7 @@ class ProjectMap extends StatefulWidget {
     required this.radius,
     this.user,
     this.userAccuracy,
-    this.height = 150,
+    this.height = 240,
     this.interactive = true,
     this.topLeft,
   });
@@ -152,21 +152,24 @@ class _ProjectMapState extends State<ProjectMap> {
     setState(() => _projectIcon = icon);
   }
 
-  Future<void> _fitCamera({required bool animate}) async {
+  Future<void> _fitCamera({required bool animate, int attempt = 0}) async {
     final c = _controller;
     final center = widget.center;
     if (!mounted || c == null || center == null) return;
     try {
       final update = widget.radius <= 0 && (widget.user == null || widget.user == center)
           ? CameraUpdate.newLatLngZoom(center, 16)
-          : CameraUpdate.newLatLngBounds(_boundsFor(center, widget.radius, widget.user), 36);
+          : CameraUpdate.newLatLngBounds(_boundsFor(center, widget.radius, widget.user), 40);
       if (animate) {
         await c.animateCamera(update);
       } else {
         await c.moveCamera(update);
       }
     } catch (_) {
-      // Abaikan bila ukuran peta belum siap di frame pertama.
+      // Ukuran peta kadang belum siap di frame pertama; coba ulang singkat.
+      if (attempt < 2) {
+        Future<void>.delayed(const Duration(milliseconds: 250), () => _fitCamera(animate: false, attempt: attempt + 1));
+      }
     }
   }
 

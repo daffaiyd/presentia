@@ -107,7 +107,7 @@ class _ReviewRequestScreenState extends State<ReviewRequestScreen> {
                           radius: r.radius ?? 100,
                           user: LatLng(r.lat!, r.lng!),
                           userAccuracy: r.accuracy,
-                          height: 170,
+                          height: 230,
                         ),
                         const SizedBox(height: 10),
                         Row(children: [

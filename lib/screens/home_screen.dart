@@ -308,7 +308,7 @@ class _ProjectCardState extends State<_ProjectCard> {
           radius: p?.radius ?? 0,
           user: pos == null ? null : LatLng(pos.latitude, pos.longitude),
           userAccuracy: pos?.accuracy,
-          height: 150,
+          height: (MediaQuery.sizeOf(context).height * 0.28).clamp(230.0, 320.0),
         ),
         const SizedBox(height: 10),
         Row(children: [
