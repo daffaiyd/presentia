@@ -11,6 +11,7 @@ import '../services/navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/project_map.dart';
 import '../widgets/update_sheet.dart';
+import 'colleague_attendance_screen.dart';
 import 'crew_screen.dart';
 import 'leave_request_screen.dart';
 import 'main_shell.dart';
@@ -104,6 +105,15 @@ class HomeScreen extends StatelessWidget {
               ),
             ],
           ]),
+          if (!s.isDemo && e != null && e.isActive) ...[
+            const SizedBox(height: 10),
+            _ActionTile(
+              icon: Icons.people_alt_outlined,
+              title: 'Presensi Rekan',
+              subtitle: 'Bantu rekan satu perusahaan absen di HP ini tanpa keluar akun',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ColleagueAttendanceScreen())),
+            ),
+          ],
           if (s.isMandor) ...[const SizedBox(height: 12), const _CrewTodayCard()],
         ],
       ),

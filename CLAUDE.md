@@ -64,8 +64,13 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
    registered (after linking, or after an admin face reset) and records with NO button. Liveness steps:
    look straight, blink, turn head, with one sample captured after each. Never add a "record", "capture"
    or "start" button. Previous agents kept doing this.
-2. **Face vectors are stored only on the device** (flutter_secure_storage, `lib/services/face_store.dart`,
-   keyed by account uid). Never upload them.
+2. **Face vectors are strongly encrypted in Firestore (`companies/{cid}/faceVaults/{eid}`)** via AES-256-GCM
+   with a random 256-bit DEK wrapped 3 times using PBKDF2-HMAC-SHA256 from 3 user-chosen secret questions
+   (out of 10 premade questions), plus cached locally on-device in `flutter_secure_storage` (`lib/services/face_store.dart`).
+   Plaintext vectors, question IDs, and answers are never stored in Firestore.
+   - Secret questions are set up when linking to a company (and wiped/reset when moving companies or via admin face reset).
+   - Challenges always display all 10 premade questions (never revealing the 3 chosen ones).
+   - Triggers: moving to a new device, self-service face update in Profil, and colleague-phone attendance (**Presensi Rekan**).
 3. **No device binding.** Employments are no longer locked to a single phone (`deviceId` / `deviceBoundAt`
    removed). Resets (face reset, unlink account) live only in the web panel (Karyawan → detail), done by
    the company's admins.

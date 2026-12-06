@@ -15,6 +15,7 @@ service cloud.firestore {
     function companyDoc(cid) { return /databases/$(database)/documents/companies/$(cid); }
     function adminDoc(cid, u) { return /databases/$(database)/documents/companies/$(cid)/admins/$(u); }
     function employeeDoc(cid, eid) { return /databases/$(database)/documents/companies/$(cid)/employees/$(eid); }
+    function faceVaultDoc(cid, eid) { return /databases/$(database)/documents/companies/$(cid)/faceVaults/$(eid); }
     function requestDoc(cid, rid) { return /databases/$(database)/documents/companies/$(cid)/requests/$(rid); }
     function inviteDoc(code) { return /databases/$(database)/documents/invites/$(code); }
     function userDoc(u) { return /databases/$(database)/documents/users/$(u); }
@@ -32,18 +33,21 @@ service cloud.firestore {
     }
     function isEmployeeOf(cid) { return signedIn() && myEid(cid) != ''; }
     function isActiveEmployeeOf(cid) {
-      return isEmployeeOf(cid) && employee(cid, myEid(cid)).status == 'aktif';
+      let eid = signedIn() ? myEid(cid) : '';
+      return eid != '' && employee(cid, eid).status == 'aktif';
     }
     // Pemanggil adalah atasan langsung karyawan eid.
     function isSupervisorOf(cid, eid) {
-      return isEmployeeOf(cid) && eid != myEid(cid) && exists(employeeDoc(cid, eid))
-        && employee(cid, eid).get('supervisorId', null) == myEid(cid);
+      let me = signedIn() ? myEid(cid) : '';
+      return me != '' && eid != me && exists(employeeDoc(cid, eid))
+        && employee(cid, eid).get('supervisorId', null) == me;
     }
 
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function isTime(v) { return v is string && v.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
     function isDateKey(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
     function isText(v, max) { return v is string && v.size() <= max; }
+    function isOptText(d, k, max) { let v = d.get(k, null); return v == null || isText(v, max); }
 
     // ------------------------------------------------------------------ orang (akun)
 
@@ -234,6 +238,73 @@ service cloud.firestore {
             && (!('faceRegistered' in changed()) || request.resource.data.faceRegistered == true));
       }
 
+      // Brankas wajah terenkripsi (AES-256-GCM + 3 slot PBKDF2) untuk presensi lewat HP rekan.
+      // Model: { employeeId, uid, v: 1, iter >= 10000, iv, ciphertext (<=100KB), mac, slots[3],
+      //          secretHash (base64 SHA-256), cuplikan non-sensitif, lastShift, updatedAt }
+      match /faceVaults/{eid} {
+        function validVault(d, eid) {
+          return d.uid == request.auth.uid
+            && d.employeeId == eid
+            && d.v == 1
+            && d.iter is int && d.iter >= 10000 && d.iter <= 1000000
+            && d.iv is string && d.iv.size() <= 128
+            && d.ciphertext is string && d.ciphertext.size() <= 100000
+            && d.mac is string && d.mac.size() <= 128
+            && d.slots is list && d.slots.size() == 3
+            && d.secretHash is string && d.secretHash.size() > 0 && d.secretHash.size() <= 128;
+        }
+
+        allow get: if isAdmin(cid)
+          || isActiveEmployeeOf(cid)
+          || (signedIn() && resource != null && resource.data.uid == request.auth.uid);
+        allow list: if false;
+
+        allow create: if isActiveEmployeeOf(cid)
+          && eid == myEid(cid)
+          && validVault(request.resource.data, eid);
+
+        // Pemilik memperbarui brankas wajahnya sendiri
+        allow update: if isActiveEmployeeOf(cid)
+          && eid == myEid(cid)
+          && validVault(request.resource.data, eid);
+        // Rekan aktif satu perusahaan memperbarui ringkasan shift terakhir setelah absen lewat HP rekan
+        allow update: if isActiveEmployeeOf(cid)
+          && eid != myEid(cid)
+          && changed().hasOnly(['lastShift', 'updatedAt'])
+          && (request.resource.data.get('lastShift', null) == null
+              || (request.resource.data.lastShift is map
+                  && request.resource.data.lastShift.size() <= 10));
+
+        allow delete: if isAdmin(cid) || (isActiveEmployeeOf(cid) && eid == myEid(cid));
+      }
+
+      // Indeks pencarian rekan berbasis hash persis (email_<sha256hex> atau no_<sha256hex>).
+      // Tidak bisa di-list; hanya bisa diambil dengan hash email / nomor karyawan yang persis.
+      match /colleagueLookup/{lookupId} {
+        function validLookup(d) {
+          return d.employeeId == myEid(cid)
+            && d.uid == request.auth.uid
+            && d.keys().hasOnly(['employeeId', 'uid', 'name', 'employeeNo', 'position', 'updatedAt'])
+            && isOptText(d, 'name', 100)
+            && isOptText(d, 'employeeNo', 60)
+            && isOptText(d, 'position', 100);
+        }
+
+        allow get: if isActiveEmployeeOf(cid) || isAdmin(cid);
+        allow list: if false;
+
+        allow create: if isActiveEmployeeOf(cid)
+          && lookupId.matches('^(email|no)_[0-9a-f]{64}$')
+          && validLookup(request.resource.data);
+
+        allow update: if isActiveEmployeeOf(cid)
+          && lookupId.matches('^(email|no)_[0-9a-f]{64}$')
+          && (resource.data.uid == request.auth.uid || resource.data.employeeId == myEid(cid))
+          && validLookup(request.resource.data);
+
+        allow delete: if isAdmin(cid) || (signedIn() && resource.data.uid == request.auth.uid);
+      }
+
       // Kejadian presensi: tidak pernah diubah. ID dibuat di perangkat agar kirim ulang aman.
       match /attendance/{evId} {
         function validEvent(d) {
@@ -244,31 +315,70 @@ service cloud.firestore {
             && (d.get('projectId', null) == null || d.projectId is string);
         }
 
+        function canCreateSelfAttendance(d) {
+          let eid = signedIn() ? myEid(cid) : '';
+          return eid != ''
+            && d.employeeId == eid
+            && d.uid == request.auth.uid
+            && employee(cid, eid).status == 'aktif'
+            && d.time <= request.time + duration.value(10, 'm')
+            && d.time >= request.time - duration.value(14, 'd')
+            && (d.get('projectId', null) == null
+                || d.projectId in employee(cid, eid).projectIds);
+        }
+
+        function validRekanProof(targetEid, proof) {
+          let expectedHash = get(faceVaultDoc(cid, targetEid)).data.secretHash;
+          let proofB64Url = hashing.sha256(proof.toUtf8()).toBase64();
+          return proofB64Url == expectedHash
+            || proofB64Url.replace('-', '+').replace('_', '/') == expectedHash;
+        }
+
+        function canCreateRekanAttendance(d) {
+          let callerEid = signedIn() ? myEid(cid) : '';
+          let targetEid = d.get('employeeId', '');
+          return callerEid != ''
+            && employee(cid, callerEid).status == 'aktif'
+            && targetEid is string && targetEid.size() > 0 && targetEid != callerEid
+            && d.recordedByUid == request.auth.uid
+            && d.uid is string
+            && exists(employeeDoc(cid, targetEid))
+            && employee(cid, targetEid).status == 'aktif'
+            && employee(cid, targetEid).uid == d.uid
+            && exists(faceVaultDoc(cid, targetEid))
+            && d.rekanProof is string && d.rekanProof.size() > 0 && d.rekanProof.size() <= 128
+            && validRekanProof(targetEid, d.rekanProof)
+            && d.time <= request.time + duration.value(10, 'm')
+            && d.time >= request.time - duration.value(10, 'm')
+            && (d.get('projectId', null) == null
+                || d.projectId in employee(cid, targetEid).projectIds);
+        }
+
         allow get, list: if isAdmin(cid)
           || (signedIn() && resource.data.uid == request.auth.uid)
           || isSupervisorOf(cid, resource.data.employeeId);
 
-        allow create: if validEvent(request.resource.data) && (
-          // karyawan mencatat sendiri
-          (isActiveEmployeeOf(cid)
-            && request.resource.data.employeeId == myEid(cid)
-            && request.resource.data.uid == request.auth.uid
-            && request.resource.data.source in ['normal', 'offline']
-            && request.resource.data.time <= request.time + duration.value(10, 'm')
-            && request.resource.data.time >= request.time - duration.value(14, 'd')
-            && (request.resource.data.get('projectId', null) == null
-                || request.resource.data.projectId in employee(cid, myEid(cid)).projectIds))
-          // atasan / admin menyetujui absen darurat: satu kejadian per pengajuan (ID = ID pengajuan)
-          || (request.resource.data.source == 'darurat'
-            && evId == request.resource.data.requestId
-            && getAfter(requestDoc(cid, evId)).data.type == 'darurat'
-            && getAfter(requestDoc(cid, evId)).data.status == 'disetujui'
-            && getAfter(requestDoc(cid, evId)).data.employeeId == request.resource.data.employeeId
-            && getAfter(requestDoc(cid, evId)).data.uid == request.resource.data.uid
-            && (isAdmin(cid) || isSupervisorOf(cid, request.resource.data.employeeId)))
-          // koreksi manual oleh admin
-          || (isAdmin(cid) && request.resource.data.source == 'manual')
-        );
+        // karyawan mencatat sendiri
+        allow create: if request.resource.data.source in ['normal', 'offline']
+          && validEvent(request.resource.data)
+          && canCreateSelfAttendance(request.resource.data);
+        // atasan / admin menyetujui absen darurat: satu kejadian per pengajuan (ID = ID pengajuan)
+        allow create: if request.resource.data.source == 'darurat'
+          && validEvent(request.resource.data)
+          && evId == request.resource.data.requestId
+          && getAfter(requestDoc(cid, evId)).data.type == 'darurat'
+          && getAfter(requestDoc(cid, evId)).data.status == 'disetujui'
+          && getAfter(requestDoc(cid, evId)).data.employeeId == request.resource.data.employeeId
+          && getAfter(requestDoc(cid, evId)).data.uid == request.resource.data.uid
+          && (isAdmin(cid) || isSupervisorOf(cid, request.resource.data.employeeId));
+        // presensi rekan melalui HP rekan dengan bukti kriptografis rekanProof dari brankas wajah
+        allow create: if request.resource.data.source == 'rekan'
+          && validEvent(request.resource.data)
+          && canCreateRekanAttendance(request.resource.data);
+        // koreksi manual oleh admin
+        allow create: if request.resource.data.source == 'manual'
+          && validEvent(request.resource.data)
+          && isAdmin(cid);
         allow update: if false;
         allow delete: if isAdmin(cid);
       }

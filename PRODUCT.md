@@ -37,7 +37,7 @@ Attendance built for people who move between sites: one check-in proves the face
 ## Capabilities and Constraints
 
 - Anyone can create a company in the panel and becomes its owner; admins join by code; employees link by invite code.
-- Face vectors stay on the phone and are never uploaded; face resets and account unlinking happen only in the panel.
+- Face vectors are strongly encrypted (AES-256-GCM + secret-question PBKDF2 key wrapping) in Firestore and cached locally on-device, enabling seamless device switching, self-service face updates, and colleague-phone attendance (**Presensi Rekan**). Admin face reset and unlinking remain available in the panel.
 - Kru Saya data is private to the mandor and is never visible to admins. Crew members have no accounts or face scans.
 - Android app exists; iOS is not shipped. The landing page's "Unduh aplikasi" button downloads the release APK (arm64) from the public GitHub repo `daffaiyd/presentia-app`; it is not on the Play Store.
 - Firebase Spark plan: no Cloud Functions or Storage.

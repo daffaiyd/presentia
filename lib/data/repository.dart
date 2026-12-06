@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../models/crew.dart';
 import '../models/models.dart';
+import '../services/face_vault.dart';
 
 class AuthFailure implements Exception {
   final String message;
@@ -70,6 +71,11 @@ abstract class Repository {
   Future<Company?> getCompany(String companyId);
   Stream<List<Project>> watchProjects(String companyId);
   Future<void> markFaceRegistered(EmploymentRef ref);
+  Future<FaceVault?> getFaceVault(String companyId, String employeeId);
+  Future<void> saveFaceVault(String companyId, FaceVault vault, {String? emailLookupId, String? employeeNoLookupId});
+  Future<void> updateVaultShiftHint(String companyId, String employeeId, VaultShiftHint? hint);
+  Future<FaceVault?> lookupColleagueVault(String companyId, String identifier);
+  Future<void> saveColleagueEvent(AttendanceEvent event, {VaultShiftHint? nextShift});
   Stream<List<EmploymentHistory>> watchEmploymentHistory(String uid);
 
   // ---------- presensi

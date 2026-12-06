@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/crew.dart';
 import '../models/models.dart';
+import '../services/face_vault.dart';
 import 'repository.dart';
 
 /// Normalisasi kode undangan: huruf besar, tanpa spasi/tanda hubung.
@@ -246,6 +247,77 @@ class FirebaseRepository implements Repository {
   @override
   Future<void> markFaceRegistered(EmploymentRef r) =>
       _emp(r).update({'faceRegistered': true, 'faceRegisteredAt': FieldValue.serverTimestamp()}).timeout(const Duration(seconds: 10), onTimeout: () {});
+
+  @override
+  Future<FaceVault?> getFaceVault(String cid, String eid) async {
+    final s = await _db.doc('${_c(cid)}/faceVaults/$eid').get().timeout(const Duration(seconds: 12));
+    return s.exists ? FaceVault.fromMap(s.id, s.data()!) : null;
+  }
+
+  @override
+  Future<void> saveFaceVault(String cid, FaceVault vault, {String? emailLookupId, String? employeeNoLookupId}) async {
+    final now = FieldValue.serverTimestamp();
+    final batch = _db.batch();
+    batch.set(_db.doc('${_c(cid)}/faceVaults/${vault.employeeId}'), {...vault.toMap(), 'updatedAt': now});
+    final lookupData = {
+      'employeeId': vault.employeeId,
+      'uid': vault.uid,
+      'name': vault.name,
+      'employeeNo': vault.employeeNo,
+      'position': vault.position,
+      'updatedAt': now,
+    };
+    if (emailLookupId != null && emailLookupId.isNotEmpty) {
+      batch.set(_db.doc('${_c(cid)}/colleagueLookup/$emailLookupId'), lookupData);
+    }
+    if (employeeNoLookupId != null && employeeNoLookupId.isNotEmpty) {
+      batch.set(_db.doc('${_c(cid)}/colleagueLookup/$employeeNoLookupId'), lookupData);
+    }
+    await batch.commit().timeout(const Duration(seconds: 15));
+  }
+
+  @override
+  Future<void> updateVaultShiftHint(String cid, String eid, VaultShiftHint? hint) async {
+    final ref = _db.doc('${_c(cid)}/faceVaults/$eid');
+    try {
+      await ref.update({'lastShift': hint?.toMap(), 'updatedAt': FieldValue.serverTimestamp()}).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  @override
+  Future<FaceVault?> lookupColleagueVault(String cid, String identifier) async {
+    final clean = identifier.trim();
+    if (clean.isEmpty) return null;
+    final keys = [
+      await FaceVaultCrypto.lookupDocId('email', clean),
+      await FaceVaultCrypto.lookupDocId('no', clean),
+    ];
+    String? eid;
+    for (final k in keys) {
+      final s = await _db.doc('${_c(cid)}/colleagueLookup/$k').get().timeout(const Duration(seconds: 12));
+      if (s.exists) {
+        eid = (s.data()?['employeeId'] ?? '').toString();
+        if (eid.isNotEmpty) break;
+      }
+    }
+    if (eid == null || eid.isEmpty) return null;
+    return getFaceVault(cid, eid);
+  }
+
+  @override
+  Future<void> saveColleagueEvent(AttendanceEvent e, {VaultShiftHint? nextShift}) async {
+    final now = FieldValue.serverTimestamp();
+    final evRef = _db.doc('${_c(e.companyId)}/attendance/${e.id}');
+    final evData = Map<String, dynamic>.from(_fs(e.toMap()) as Map)..['serverTime'] = now;
+    final batch = _db.batch()..set(evRef, evData);
+    if (nextShift != null) {
+      batch.update(_db.doc('${_c(e.companyId)}/faceVaults/${e.employeeId}'), {
+        'lastShift': nextShift.toMap(),
+        'updatedAt': now,
+      });
+    }
+    await batch.commit().timeout(const Duration(seconds: 15));
+  }
 
   @override
   Stream<List<EmploymentHistory>> watchEmploymentHistory(String uid) => _db

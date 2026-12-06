@@ -54,8 +54,9 @@ Implementasi lengkap sebelumnya (ML Kit + MobileFaceNet) masih ada di cabang `ma
 ## Aturan yang tetap berlaku (dari pemilik proyek)
 
 - **Perekaman wajah sepenuhnya otomatis.** Jangan tambahkan tombol "rekam", "ambil" atau "mulai".
-- **Data wajah hanya disimpan di perangkat** (`lib/services/face_store.dart`, terenkripsi). Jangan
-  pernah mengunggahnya ke server.
+- **Data wajah disimpan terenkripsi kuat** (AES-256-GCM + PBKDF2-HMAC-SHA256 di `lib/services/face_vault.dart`,
+  dilindungi 3 pertanyaan keamanan) di `companies/{cid}/faceVaults/{eid}` dan dicache lokal di perangkat
+  (`lib/services/face_store.dart`). Jangan pernah mengunggah vektor wajah dalam bentuk teks biasa.
 - **Jendela bidik hanya menampilkan pratinjau kamera langsung.** Jangan tambahkan foto, ilustrasi atau
   gambar orang di dalamnya.
 - Akun demo (`DEMO`, `DEMO-ATASAN`, `DEMO-MANDOR`) melewati perekaman wajah; scan untuk akun demo hanya

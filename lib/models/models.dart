@@ -337,6 +337,9 @@ class AttendanceEvent {
   final int lateMinutes;
   final int earlyMinutes;
   final int overtimeMinutes;
+  final String? recordedByUid;
+  final String? recordedByName;
+  final String? rekanProof;
 
   const AttendanceEvent({
     required this.id,
@@ -359,6 +362,9 @@ class AttendanceEvent {
     this.lateMinutes = 0,
     this.earlyMinutes = 0,
     this.overtimeMinutes = 0,
+    this.recordedByUid,
+    this.recordedByName,
+    this.rekanProof,
   });
 
   String get month => date.substring(0, 7);
@@ -384,6 +390,9 @@ class AttendanceEvent {
         lateMinutes: toInt(m['lateMinutes']),
         earlyMinutes: toInt(m['earlyMinutes']),
         overtimeMinutes: toInt(m['overtimeMinutes']),
+        recordedByUid: toStr(m['recordedByUid']),
+        recordedByName: toStr(m['recordedByName']),
+        rekanProof: toStr(m['rekanProof']),
       );
 
   /// Bentuk dokumen Firestore (tanpa companyId; serverTime diisi repository).
@@ -407,6 +416,9 @@ class AttendanceEvent {
         'lateMinutes': lateMinutes,
         'earlyMinutes': earlyMinutes,
         'overtimeMinutes': overtimeMinutes,
+        if (recordedByUid != null) 'recordedByUid': recordedByUid,
+        if (recordedByName != null) 'recordedByName': recordedByName,
+        if (rekanProof != null) 'rekanProof': rekanProof,
       };
 
   /// Untuk antrean offline di perangkat (JSON).

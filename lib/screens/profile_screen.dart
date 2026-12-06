@@ -5,11 +5,14 @@ import '../core/formatters.dart';
 import '../core/theme.dart';
 import '../data/session.dart';
 import '../models/models.dart';
+import '../services/face_vault.dart';
 import '../widgets/common.dart';
 import '../widgets/update_sheet.dart';
 import 'approvals_screen.dart';
 import 'crew_screen.dart';
 import 'employment_history_screen.dart';
+import 'face_enroll_screen.dart';
+import 'security_questions_screen.dart';
 import 'team_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -45,6 +48,38 @@ class ProfileScreen extends StatelessWidget {
     }
     Navigator.of(context).popUntil((r) => r.isFirst);
     await s.logout();
+  }
+
+  Future<void> _updateFace(BuildContext context) async {
+    final s = context.read<Session>();
+    final vault = await s.loadMyVault();
+    if (!context.mounted) return;
+    if (vault == null || vault.slots.length != 3) {
+      showSnack(context, 'Data keamanan belum tersedia. Minta admin mereset wajah untuk mengatur ulang.');
+      return;
+    }
+    final unlocked = await Navigator.of(context).push<UnlockedVault>(
+      MaterialPageRoute(
+        builder: (_) => SecurityChallengeScreen(
+          vault: vault,
+          title: 'Verifikasi keamanan',
+          subtitle: 'Perbarui data wajah',
+          description: 'Pilih 1 dari 10 pertanyaan yang pernah Anda atur, lalu masukkan jawabannya untuk merekam ulang wajah Anda.',
+        ),
+      ),
+    );
+    if (unlocked == null || !context.mounted) return;
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => FaceEnrollScreen(
+          isUpdate: true,
+          onComplete: (tpl) => s.updateFaceWithUnlocked(unlocked, tpl),
+        ),
+      ),
+    );
+    if (ok == true && context.mounted) {
+      showSnack(context, 'Data wajah berhasil diperbarui.');
+    }
   }
 
   @override
@@ -130,6 +165,15 @@ class ProfileScreen extends StatelessWidget {
         const SizedBox(height: 8),
         _ThemeCard(mode: theme.mode, onChanged: theme.setMode),
         const SizedBox(height: 12),
+        if (!s.isDemo && e?.faceRegistered == true) ...[
+          _LinkCard(
+            icon: Icons.face_retouching_natural_rounded,
+            title: 'Perbarui data wajah',
+            subtitle: 'Rekam ulang wajah dengan verifikasi pertanyaan keamanan',
+            onTap: () => _updateFace(context),
+          ),
+          const SizedBox(height: 8),
+        ],
         _LinkCard(
           icon: Icons.history_rounded,
           title: 'Riwayat pekerjaan',

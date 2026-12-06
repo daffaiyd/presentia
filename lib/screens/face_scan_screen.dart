@@ -10,6 +10,7 @@ import '../models/attendance.dart';
 import '../models/models.dart';
 import '../services/face_recognition.dart';
 import '../services/face_store.dart';
+import '../services/face_vault.dart';
 import '../widgets/common.dart';
 import '../widgets/viewfinder.dart';
 import 'attendance_success_screen.dart';
@@ -22,9 +23,18 @@ enum _Phase { detecting, matching, verified, failed }
 class FaceScanScreen extends StatefulWidget {
   final AttendanceAction action;
   final bool verifyOnly;
-  const FaceScanScreen({super.key, required this.action, this.verifyOnly = false});
+  final FaceVault? colleagueVault;
+  final UnlockedVault? colleagueUnlocked;
+  const FaceScanScreen({
+    super.key,
+    required this.action,
+    this.verifyOnly = false,
+    this.colleagueVault,
+    this.colleagueUnlocked,
+  });
 
   AttendanceKind get kind => action.kind;
+  bool get isColleague => colleagueVault != null && colleagueUnlocked != null;
 
   @override
   State<FaceScanScreen> createState() => _FaceScanScreenState();
@@ -62,14 +72,18 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
 
   Future<void> _start() async {
     final s = context.read<Session>();
-    if (!s.isDemo) _template = await FaceStore.load(s.person!.uid);
+    if (widget.isColleague) {
+      _template = widget.colleagueUnlocked!.template;
+    } else if (!s.isDemo) {
+      _template = await FaceStore.load(s.person!.uid);
+    }
     final err = await _face.open();
     if (!mounted) return;
     if (err != null) {
       setState(() => _cameraError = err);
       return;
     }
-    if (!s.isDemo && _template == null) {
+    if (!widget.isColleague && !s.isDemo && _template == null) {
       setState(() => _cameraError = 'Data wajah tidak ditemukan di perangkat ini. Hubungi admin proyek.');
       return;
     }
@@ -141,7 +155,7 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
     String? hint;
     if (!r.ok) {
       hint = r.error;
-    } else if (s.isDemo) {
+    } else if (!widget.isColleague && s.isDemo) {
       ok = true; // akun demo tidak memiliki data wajah
     } else {
       ok = _face.score(r, _template!) >= _face.threshold;
@@ -196,6 +210,27 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
         showSnack(context, 'Lokasi palsu terdeteksi. Matikan aplikasi pengubah lokasi.');
         return;
       }
+      if (widget.isColleague) {
+        final col = widget.colleagueVault!;
+        final onsite = col.policy == 'onsite';
+        final here = s.projectHereFor(col.projectIds, pos.latitude, pos.longitude);
+        if (onsite && here == null) {
+          showSnack(context, 'Di luar radius lokasi kerja ${col.name}.');
+          return;
+        }
+        final current = col.lastShift?.open == true ? col.lastShift?.projectId : null;
+        final project = widget.kind == AttendanceKind.pulang ? (here ?? s.projectById(current)) : here;
+        final result = await s.recordColleagueAttendance(
+          colleague: col,
+          colleagueSecret: widget.colleagueUnlocked!.colleagueSecret,
+          kind: widget.kind,
+          project: project,
+          pos: pos,
+        );
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => AttendanceSuccessScreen(result: result)));
+        return;
+      }
       // Periksa ulang lokasi dengan posisi terbaru.
       final onsite = s.employee?.policy == AttendancePolicy.onsite;
       final here = s.projectHere(pos.latitude, pos.longitude);
@@ -242,9 +277,12 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
-    final flexible = s.employee?.policy == AttendancePolicy.flexible;
-    final here = s.projectHere();
-    final p = widget.verifyOnly ? s.nearestProject() : (here ?? widget.action.project ?? s.nearestProject());
+    final col = widget.colleagueVault;
+    final flexible = col != null ? col.policy == 'flexible' : s.employee?.policy == AttendancePolicy.flexible;
+    final here = col != null ? s.projectHereFor(col.projectIds) : s.projectHere();
+    final p = col != null
+        ? (here ?? widget.action.project ?? (s.projectsForIds(col.projectIds).isEmpty ? null : s.projectsForIds(col.projectIds).first))
+        : (widget.verifyOnly ? s.nearestProject() : (here ?? widget.action.project ?? s.nearestProject()));
     final d = p == null ? null : s.distanceTo(p);
     final pos = s.position;
     final inRadius = here != null;
@@ -260,11 +298,12 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
     final locOk = widget.verifyOnly || flexible || inRadius;
     final canConfirm = _phase == _Phase.verified && locOk && !_submitting;
     final title = widget.verifyOnly ? widget.kind.label : widget.action.label;
+    final subtitle = col != null ? '${col.name} · $title' : '$title · ${Fmt.date(DateTime.now())}';
 
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
-          ScreenHeader(title: 'Scan Wajah', subtitle: '$title · ${Fmt.date(DateTime.now())}'),
+          ScreenHeader(title: 'Scan Wajah', subtitle: subtitle),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),

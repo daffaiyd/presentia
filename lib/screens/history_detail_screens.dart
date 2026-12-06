@@ -283,6 +283,7 @@ class _LateListScreenState extends State<LateListScreen> {
     final how = switch (m.source) {
       'darurat' => 'Disetujui melalui Absen Darurat',
       'offline' => 'Tersimpan offline · ${m.projectName.isEmpty ? 'lokasi bebas' : m.projectName}',
+      'rekan' => 'Lewat HP rekan${m.recordedByName == null ? '' : ' (${m.recordedByName})'} · ${m.projectName.isEmpty ? 'lokasi bebas' : m.projectName}',
       _ => 'Masuk tercatat · ${m.projectName.isEmpty ? 'lokasi bebas' : m.projectName}${m.distance == null ? '' : ', ${Fmt.meters(m.distance!)}'}',
     };
     return AppCard(

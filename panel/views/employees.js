@@ -135,7 +135,7 @@ export function openDetail(id) {
     actions.push(['invite', inv ? 'Kode undangan' : 'Buat kode undangan', inv ? 'Tampilkan atau kirim ulang kode yang masih berlaku.' : 'Karyawan memasukkan kode ini di aplikasi untuk menautkan akunnya.', inv ? 'Tampilkan' : 'Buat kode', 'primary']);
   }
   if (e.uid) {
-    actions.push(['face', 'Reset wajah', 'Wajah direkam ulang saat karyawan membuka aplikasi. Wajib setelah instal ulang atau ganti HP.', 'Reset', '', !e.faceRegistered]);
+    actions.push(['face', 'Reset wajah', 'Hapus data wajah & pertanyaan keamanan bila karyawan lupa jawaban pertanyaan keamanannya.', 'Reset', '', !e.faceRegistered]);
     actions.push(['unlink', 'Lepas akun', 'Memutus akun dari data karyawan ini (mis. salah orang atau berhenti). Riwayat presensi tetap tersimpan.', 'Lepas', 'danger']);
   }
   actions.push(['status', e.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan kembali', e.status === 'aktif' ? 'Karyawan tidak bisa presensi atau mengajukan izin. Data tetap tersimpan.' : 'Karyawan bisa presensi lagi.', e.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan', e.status === 'aktif' ? 'danger' : '']);
@@ -159,10 +159,20 @@ export function openDetail(id) {
         const act = b.dataset.act;
         if (act === 'edit') { close(); return openForm(e); }
         if (act === 'invite') { close(); return inv ? showInvite(e, inv) : createInvite(e); }
-        if (act === 'face') return run(close, b, 'Reset wajah?', `${esc(e.name)} akan merekam wajah lagi saat membuka aplikasi.`, 'Reset wajah',
-          () => updateDoc(doc(db, path(e.id)), { faceRegistered: false, faceRegisteredAt: null, updatedAt: serverTimestamp() }), 'Wajah direset.');
-        if (act === 'unlink') return run(close, b, 'Lepas akun?', `Akun ${esc(e.linkedEmail || '')} tidak lagi terhubung ke data ${esc(e.name)}. Data wajah ikut direset. Riwayat presensi tetap tersimpan, dan Anda bisa membuat kode undangan baru.`, 'Lepas akun',
-          () => updateDoc(doc(db, path(e.id)), { uid: null, linkedVia: null, linkedEmail: null, linkedAt: null, faceRegistered: false, faceRegisteredAt: null, updatedAt: serverTimestamp() }), 'Akun dilepas.', true);
+        if (act === 'face') return run(close, b, 'Reset wajah?', `${esc(e.name)} akan mengatur ulang pertanyaan keamanan dan merekam wajah lagi saat membuka aplikasi.`, 'Reset wajah',
+          () => {
+            const b2 = writeBatch(db);
+            b2.update(doc(db, path(e.id)), { faceRegistered: false, faceRegisteredAt: null, updatedAt: serverTimestamp() });
+            b2.delete(doc(db, `companies/${store.cid}/faceVaults/${e.id}`));
+            return b2.commit();
+          }, 'Wajah dan pertanyaan keamanan direset.');
+        if (act === 'unlink') return run(close, b, 'Lepas akun?', `Akun ${esc(e.linkedEmail || '')} tidak lagi terhubung ke data ${esc(e.name)}. Data wajah dan pertanyaan keamanan ikut dihapus. Riwayat presensi tetap tersimpan, dan Anda bisa membuat kode undangan baru.`, 'Lepas akun',
+          () => {
+            const b2 = writeBatch(db);
+            b2.update(doc(db, path(e.id)), { uid: null, linkedVia: null, linkedEmail: null, linkedAt: null, faceRegistered: false, faceRegisteredAt: null, updatedAt: serverTimestamp() });
+            b2.delete(doc(db, `companies/${store.cid}/faceVaults/${e.id}`));
+            return b2.commit();
+          }, 'Akun dilepas.', true);
         if (act === 'status') {
           const off = e.status === 'aktif';
           return run(close, b, off ? 'Nonaktifkan karyawan?' : 'Aktifkan kembali?', off ? `${esc(e.name)} tidak bisa presensi atau mengajukan izin sampai diaktifkan lagi.${team.length ? ` Atasan ${team.length} bawahannya perlu diganti.` : ''}` : `${esc(e.name)} bisa presensi lagi.`, off ? 'Nonaktifkan' : 'Aktifkan',
@@ -189,6 +199,7 @@ async function deleteEmployee(e) {
   const b = writeBatch(db);
   for (const sub of store.employees.filter((x) => x.supervisorId === e.id)) b.update(doc(db, path(sub.id)), { supervisorId: null, supervisorName: null, updatedAt: serverTimestamp() });
   for (const inv of store.invites.filter((i) => i.employeeId === e.id && !i.usedBy)) b.delete(doc(db, 'invites', inv.id));
+  b.delete(doc(db, `companies/${store.cid}/faceVaults/${e.id}`));
   b.delete(doc(db, path(e.id)));
   await b.commit();
 }

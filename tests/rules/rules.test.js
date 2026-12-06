@@ -1,5 +1,6 @@
 // Tes aturan Firestore (firestore.rules) di emulator. Jalankan: npm test (di folder ini).
 const { test, before, beforeEach, after } = require('node:test');
+const crypto = require('node:crypto');
 const fs = require('fs');
 const path = require('path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
@@ -380,4 +381,91 @@ test('admins can mark an employee as mandor, and the flag must be a boolean', as
   await assertSucceeds(updateDoc(doc(db('owner'), `companies/${CID}/employees/${BUDI}`), { isMandor: true }));
   await assertFails(updateDoc(doc(db('owner'), `companies/${CID}/employees/${BUDI}`), { isMandor: 'ya' }));
   await assertFails(updateDoc(doc(db('budi'), `companies/${CID}/employees/${BUDI}`), { isMandor: false }));
+});
+
+// ------------------------------------------------------------------ brankas wajah & presensi rekan
+
+const sha256B64 = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('base64');
+const sha256Hex = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
+const vaultDoc = (over = {}) => ({
+  employeeId: ANDI,
+  uid: 'andi',
+  v: 1,
+  iter: 20000,
+  iv: 'dGVzdGl2MTIzNDU2',
+  ciphertext: 'ZW5jcnlwdGVkLXZlY3Rvcg==',
+  mac: 'dGVzdG1hYzEyMzQ1Njc4OTA=',
+  slots: [
+    { salt: 's1', iv: 'i1', key: 'k1', mac: 'm1' },
+    { salt: 's2', iv: 'i2', key: 'k2', mac: 'm2' },
+    { salt: 's3', iv: 'i3', key: 'k3', mac: 'm3' },
+  ],
+  secretHash: sha256B64('andi-colleague-secret'),
+  name: 'Andi Pratama',
+  employeeNo: 'K-001',
+  position: 'Pelaksana',
+  policy: 'onsite',
+  projectIds: ['p1'],
+  scheduleStart: '07:30',
+  scheduleEnd: '17:00',
+  workDays: [1, 2, 3, 4, 5, 6],
+  lastShift: null,
+  updatedAt: now(),
+  ...over,
+});
+
+test('faceVaults: employee writes own vault; colleague can get & update lastShift only; strangers blocked; admin deletes', async () => {
+  const ref = (who) => doc(db(who), `companies/${CID}/faceVaults/${ANDI}`);
+  await assertSucceeds(setDoc(ref('andi'), vaultDoc()));
+  // validasi slot harus 3 dan iter >= 10000
+  await assertFails(setDoc(ref('andi'), vaultDoc({ slots: [{ salt: 's1', iv: 'i1', key: 'k1', mac: 'm1' }] })));
+  await assertFails(setDoc(ref('andi'), vaultDoc({ iter: 100 })));
+  // rekan satu perusahaan boleh get (untuk verifikasi), tidak boleh list semua brankas, tidak boleh ubah ciphertext
+  await assertSucceeds(getDoc(ref('budi')));
+  await assertFails(getDocs(collection(db('budi'), `companies/${CID}/faceVaults`)));
+  await assertFails(setDoc(ref('budi'), vaultDoc({ employeeId: ANDI, uid: 'budi' })));
+  await assertFails(updateDoc(ref('budi'), { ciphertext: 'tampered' }));
+  await assertSucceeds(updateDoc(ref('budi'), { lastShift: { date: '2026-11-05', open: true, projectId: 'p1', projectName: 'Proyek 1' }, updatedAt: now() }));
+  // orang luar tidak bisa baca
+  await assertFails(getDoc(ref('eve')));
+  // admin bisa menghapus (reset wajah / lepas akun)
+  await assertSucceeds(deleteDoc(ref('owner')));
+});
+
+test('colleagueLookup: exact hash get for same-company employees, never list, strangers blocked', async () => {
+  const key = `email_${sha256Hex('andi@x.id')}`;
+  const data = { employeeId: ANDI, uid: 'andi', name: 'Andi', employeeNo: 'K-001', position: 'Pelaksana', updatedAt: now() };
+  await assertSucceeds(setDoc(doc(db('andi'), `companies/${CID}/colleagueLookup/${key}`), data));
+  await assertFails(setDoc(doc(db('andi'), `companies/${CID}/colleagueLookup/bad-key`), data));
+  await assertFails(setDoc(doc(db('budi'), `companies/${CID}/colleagueLookup/${key}`), data));
+  await assertSucceeds(getDoc(doc(db('budi'), `companies/${CID}/colleagueLookup/${key}`)));
+  await assertFails(getDocs(collection(db('budi'), `companies/${CID}/colleagueLookup`)));
+  await assertFails(getDoc(doc(db('eve'), `companies/${CID}/colleagueLookup/${key}`)));
+});
+
+test('attendance via colleague phone (source=rekan) requires valid SHA-256 rekanProof against faceVault', async () => {
+  const secret = 'andi-colleague-secret';
+  await assertSucceeds(setDoc(doc(db('andi'), `companies/${CID}/faceVaults/${ANDI}`), vaultDoc({ secretHash: sha256B64(secret) })));
+  const rekanEv = (over = {}) => event({
+    employeeId: ANDI,
+    uid: 'andi',
+    source: 'rekan',
+    recordedByUid: 'budi',
+    recordedByName: 'Budi',
+    rekanProof: secret,
+    ...over,
+  });
+  // Budi mencatat presensi Andi dengan bukti pembukaan brankas yang sah -> berhasil
+  await assertSucceeds(setDoc(doc(db('budi'), `companies/${CID}/attendance/rk1`), rekanEv()));
+  // bukti salah atau kosong -> ditolak
+  await assertFails(setDoc(doc(db('budi'), `companies/${CID}/attendance/rk2`), rekanEv({ rekanProof: 'wrong-secret' })));
+  await assertFails(setDoc(doc(db('budi'), `companies/${CID}/attendance/rk3`), rekanEv({ rekanProof: '' })));
+  // tidak boleh mencatat untuk diri sendiri sebagai rekan
+  await assertFails(setDoc(doc(db('andi'), `companies/${CID}/attendance/rk4`), rekanEv({ recordedByUid: 'andi' })));
+  // proyek bukan milik Andi -> ditolak
+  await assertFails(setDoc(doc(db('budi'), `companies/${CID}/attendance/rk5`), rekanEv({ projectId: 'not-mine' })));
+  // waktu terlalu lama (> 10 menit lalu) -> ditolak
+  await assertFails(setDoc(doc(db('budi'), `companies/${CID}/attendance/rk6`), rekanEv({ time: inDays(-1) })));
+  // orang luar -> ditolak
+  await assertFails(setDoc(doc(db('eve'), `companies/${CID}/attendance/rk7`), rekanEv({ recordedByUid: 'eve' })));
 });

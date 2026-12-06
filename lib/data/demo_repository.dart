@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/crew.dart';
 import '../models/models.dart';
+import '../services/face_vault.dart';
 import 'firebase_repository.dart' show emergencyEvent;
 import 'repository.dart';
 
@@ -186,6 +187,16 @@ class DemoRepository implements Repository {
 
   @override
   Future<void> markFaceRegistered(EmploymentRef ref) async {}
+  @override
+  Future<FaceVault?> getFaceVault(String companyId, String employeeId) async => null;
+  @override
+  Future<void> saveFaceVault(String companyId, FaceVault vault, {String? emailLookupId, String? employeeNoLookupId}) async {}
+  @override
+  Future<void> updateVaultShiftHint(String companyId, String employeeId, VaultShiftHint? hint) async {}
+  @override
+  Future<FaceVault?> lookupColleagueVault(String companyId, String identifier) async => null;
+  @override
+  Future<void> saveColleagueEvent(AttendanceEvent event, {VaultShiftHint? nextShift}) async {}
 
   @override
   Stream<List<EmploymentHistory>> watchEmploymentHistory(String uid) => _watch(() => [

@@ -12,12 +12,13 @@ import '../core/formatters.dart';
 import '../models/attendance.dart';
 import '../models/models.dart';
 import '../services/face_store.dart';
+import '../services/face_vault.dart';
 import '../services/update_service.dart';
 import 'demo_repository.dart';
 import 'firebase_repository.dart';
 import 'repository.dart';
 
-enum AppStage { loading, signedOut, needsEmailVerification, needsInvite, blocked, needsFace, ready }
+enum AppStage { loading, signedOut, needsEmailVerification, needsInvite, blocked, needsSecuritySetup, needsSecurityChallenge, needsFace, ready }
 
 enum LocState { checking, serviceOff, denied, deniedForever, ok }
 
@@ -27,7 +28,10 @@ class AttendanceResult {
 
   /// Menit lembur bila melebihi batas perusahaan (untuk ditawarkan sebagai pengajuan lembur).
   final int overtimeToOffer;
-  AttendanceResult(this.event, this.offline, {this.overtimeToOffer = 0});
+
+  /// Terisi bila presensi ini dicatat untuk rekan satu perusahaan.
+  final String? colleagueName;
+  AttendanceResult(this.event, this.offline, {this.overtimeToOffer = 0, this.colleagueName});
 }
 
 /// Aksi presensi berikutnya untuk tombol di Beranda.
@@ -53,6 +57,8 @@ class Session extends ChangeNotifier {
   Person? person;
   Company? company;
   Employee? employee;
+  FaceVault? faceVault;
+  List<SecurityAnswer>? _pendingSecurityAnswers;
 
   /// Pesan untuk layar masuk / kode undangan (mis. "akun dilepas dari perusahaan").
   String? notice;
@@ -135,6 +141,23 @@ class Session extends ChangeNotifier {
     final la = lat ?? position?.latitude, ln = lng ?? position?.longitude;
     if (la == null || ln == null) return null;
     return Geolocator.distanceBetween(p.lat, p.lng, la, ln);
+  }
+
+  /// Proyek aktif yang ditugaskan untuk daftar ID proyek tertentu (dipakai juga untuk Presensi Rekan).
+  List<Project> projectsForIds(List<String> ids) => _projects.where((p) => p.isActive && ids.contains(p.id)).toList();
+
+  /// Proyek dari [ids] yang radiusnya mencakup posisi saat ini.
+  Project? projectHereFor(List<String> ids, [double? lat, double? lng]) {
+    Project? best;
+    double bestD = double.infinity;
+    for (final p in projectsForIds(ids)) {
+      final d = distanceTo(p, lat, lng);
+      if (d != null && d <= p.radius && d < bestD) {
+        best = p;
+        bestD = d;
+      }
+    }
+    return best;
   }
 
   /// Proyek yang radiusnya mencakup posisi saat ini (yang terdekat bila lebih dari satu).
@@ -374,7 +397,7 @@ class Session extends ChangeNotifier {
     _startStreams();
   }
 
-  /// Memeriksa status dan data wajah. Mengatur stage bila tidak boleh lanjut.
+  /// Memeriksa status, pertanyaan keamanan, dan data wajah. Mengatur stage bila tidak boleh lanjut.
   Future<bool> _checkEmployee(Employee e) async {
     final r = repo!;
     if (!e.isActive) {
@@ -384,14 +407,220 @@ class Session extends ChangeNotifier {
     if (r.isDemo) return true;
     final local = await FaceStore.has(person!.uid);
     if (!e.faceRegistered) {
-      _setStage(AppStage.needsFace);
+      if (_pendingSecurityAnswers != null) {
+        _setStage(AppStage.needsFace);
+      } else {
+        _setStage(AppStage.needsSecuritySetup);
+      }
       return false;
     }
     if (!local) {
+      try {
+        faceVault = await r.getFaceVault(e.companyId, e.id);
+      } catch (_) {}
+      if (faceVault != null && faceVault!.slots.length == 3) {
+        _setStage(AppStage.needsSecurityChallenge);
+        return false;
+      }
       _block('Data wajah tidak ditemukan di perangkat ini. Minta admin perusahaan mereset wajah Anda, lalu buka ulang aplikasi.');
       return false;
     }
+    unawaited(_syncVaultMetadata(e));
     return true;
+  }
+
+  /// Menyimpan 3 pertanyaan keamanan sementara sebelum masuk ke perekaman wajah otomatis.
+  void setPendingSecurityAnswers(List<SecurityAnswer> answers) {
+    _pendingSecurityAnswers = List<SecurityAnswer>.from(answers);
+    _setStage(AppStage.needsFace);
+  }
+
+  /// Membuka brankas wajah terenkripsi saat pindah perangkat memakai 1 dari 10 pertanyaan keamanan.
+  Future<bool> unlockDeviceWithAnswer(String questionId, String answer) async {
+    final v = faceVault;
+    if (v == null || person == null) return false;
+    final unlocked = await FaceVaultCrypto.unlock(v, questionId, answer);
+    if (unlocked == null) return false;
+    await FaceStore.save(person!.uid, unlocked.template);
+    await _resolve();
+    return true;
+  }
+
+  /// Mengambil brankas wajah milik sendiri (untuk pembaruan wajah mandiri di Profil).
+  Future<FaceVault?> loadMyVault() async {
+    if (isDemo || employee == null || repo == null) return null;
+    final v = await repo!.getFaceVault(cid, employee!.id);
+    faceVault = v;
+    return v;
+  }
+
+  /// Memperbarui data wajah mandiri setelah pengguna lulus tantangan pertanyaan keamanan.
+  Future<void> updateFaceWithUnlocked(UnlockedVault unlocked, String newTemplate) async {
+    final e = employee;
+    final p = person;
+    final v = faceVault;
+    if (e == null || p == null || v == null || repo == null) return;
+    final updated = await FaceVaultCrypto.reencryptTemplate(
+      _withEmployeeMeta(v, e),
+      unlocked,
+      newTemplate,
+    );
+    await FaceStore.save(p.uid, newTemplate);
+    final emailKey = p.email.trim().isEmpty ? null : await FaceVaultCrypto.lookupDocId('email', p.email);
+    final noKey = e.employeeNo.trim().isEmpty ? null : await FaceVaultCrypto.lookupDocId('no', e.employeeNo);
+    await repo!.saveFaceVault(cid, updated, emailLookupId: emailKey, employeeNoLookupId: noKey);
+    faceVault = updated;
+    notifyListeners();
+  }
+
+  FaceVault _withEmployeeMeta(FaceVault v, Employee e) {
+    final shift = currentShift ?? todayShift;
+    final hint = shift == null
+        ? v.lastShift
+        : VaultShiftHint(
+            date: shift.date,
+            open: shift.isOpen,
+            projectId: shift.currentVisit?.projectId,
+            projectName: shift.currentVisit?.projectName ?? '',
+            firstCheckIn: shift.masuk?.time,
+          );
+    return FaceVault(
+      employeeId: e.id,
+      uid: person!.uid,
+      v: v.v,
+      iter: v.iter,
+      iv: v.iv,
+      ciphertext: v.ciphertext,
+      mac: v.mac,
+      slots: v.slots,
+      secretHash: v.secretHash,
+      name: e.name,
+      employeeNo: e.employeeNo,
+      position: e.position,
+      policy: e.policy.name,
+      projectIds: e.projectIds,
+      scheduleStart: e.scheduleStart,
+      scheduleEnd: e.scheduleEnd,
+      workDays: e.workDays,
+      lastShift: hint,
+    );
+  }
+
+  Future<void> _syncVaultMetadata(Employee e) async {
+    if (isDemo || repo == null || person == null) return;
+    try {
+      final v = faceVault ?? await repo!.getFaceVault(e.companyId, e.id);
+      if (v == null) return;
+      final refreshed = _withEmployeeMeta(v, e);
+      faceVault = refreshed;
+      final emailKey = person!.email.trim().isEmpty ? null : await FaceVaultCrypto.lookupDocId('email', person!.email);
+      final noKey = e.employeeNo.trim().isEmpty ? null : await FaceVaultCrypto.lookupDocId('no', e.employeeNo);
+      await repo!.saveFaceVault(e.companyId, refreshed, emailLookupId: emailKey, employeeNoLookupId: noKey);
+    } catch (_) {}
+  }
+
+  /// Mencari brankas terenkripsi milik rekan satu perusahaan lewat email atau nomor karyawan.
+  Future<FaceVault?> findColleagueVault(String identifier) async {
+    if (isDemo || repo == null || cid.isEmpty) return null;
+    final v = await repo!.lookupColleagueVault(cid, identifier);
+    if (v == null) return null;
+    if (v.employeeId == employee?.id || v.uid == person?.uid) {
+      throw AuthFailure('Ini akun Anda sendiri. Gunakan tombol presensi di Beranda.');
+    }
+    return v;
+  }
+
+  /// Menentukan aksi berikutnya (Masuk / Pindah / Pulang) untuk presensi rekan.
+  AttendanceAction? nextActionForColleague(FaceVault colleague, [double? lat, double? lng]) {
+    final policy = colleague.policy == 'flexible'
+        ? AttendancePolicy.flexible
+        : (colleague.policy == 'none' ? AttendancePolicy.none : AttendancePolicy.onsite);
+    if (policy == AttendancePolicy.none) return null;
+    final here = projectHereFor(colleague.projectIds, lat, lng);
+    if (policy == AttendancePolicy.onsite && here == null) return null;
+
+    final shift = colleague.lastShift;
+    final isOpen = shift != null &&
+        shift.open &&
+        (shift.firstCheckIn == null || DateTime.now().difference(shift.firstCheckIn!).inHours < 20);
+    if (!isOpen) {
+      return AttendanceAction(AttendanceKind.masuk, here ?? (projectsForIds(colleague.projectIds).isEmpty ? null : projectsForIds(colleague.projectIds).first));
+    }
+    if (here != null && here.id != shift.projectId) {
+      return AttendanceAction(AttendanceKind.pindah, here);
+    }
+    return AttendanceAction(AttendanceKind.pulang, projectById(shift.projectId) ?? here);
+  }
+
+  /// Mencatat presensi atas nama rekan satu perusahaan setelah lulus pertanyaan keamanan + scan wajah.
+  Future<AttendanceResult> recordColleagueAttendance({
+    required FaceVault colleague,
+    required String colleagueSecret,
+    required AttendanceKind kind,
+    required Project? project,
+    required Position pos,
+  }) async {
+    final now = DateTime.now();
+    final fakeEmp = Employee(
+      id: colleague.employeeId,
+      companyId: cid,
+      employeeNo: colleague.employeeNo,
+      name: colleague.name,
+      phone: '',
+      email: '',
+      position: colleague.position,
+      projectIds: colleague.projectIds,
+      policy: colleague.policy == 'flexible' ? AttendancePolicy.flexible : AttendancePolicy.onsite,
+      scheduleStart: colleague.scheduleStart,
+      scheduleEnd: colleague.scheduleEnd,
+      workDays: colleague.workDays,
+      status: 'aktif',
+      uid: colleague.uid,
+      faceRegistered: true,
+    );
+    final openShiftHint = colleague.lastShift != null && colleague.lastShift!.open ? colleague.lastShift : null;
+    final date = kind == AttendanceKind.masuk || openShiftHint == null ? shiftDateFor(now, fakeEmp) : openShiftHint.date;
+    final dist = project == null ? null : distanceTo(project, pos.latitude, pos.longitude);
+    var late = 0, early = 0, overtime = 0;
+    if (kind == AttendanceKind.masuk && fakeEmp.worksOn(Fmt.parseDateKey(date))) {
+      late = lateMinutesFor(now, fakeEmp.scheduleStart);
+    }
+    if (kind == AttendanceKind.pulang) (early, overtime) = earlyAndOvertime(now, date, fakeEmp);
+
+    final ev = AttendanceEvent(
+      id: const Uuid().v4().replaceAll('-', ''),
+      companyId: cid,
+      employeeId: colleague.employeeId,
+      uid: colleague.uid,
+      date: date,
+      kind: kind,
+      projectId: project?.id,
+      projectName: project?.name ?? '',
+      time: now,
+      lat: pos.latitude,
+      lng: pos.longitude,
+      accuracy: pos.accuracy,
+      distance: dist,
+      inRadius: project != null && dist != null && dist <= project.radius,
+      source: 'rekan',
+      deviceId: '',
+      lateMinutes: late,
+      earlyMinutes: early,
+      overtimeMinutes: overtime,
+      recordedByUid: person!.uid,
+      recordedByName: employee?.name ?? person!.name,
+      rekanProof: colleagueSecret,
+    );
+
+    final nextShift = VaultShiftHint(
+      date: date,
+      open: kind != AttendanceKind.pulang,
+      projectId: kind == AttendanceKind.pulang ? null : project?.id,
+      projectName: kind == AttendanceKind.pulang ? '' : (project?.name ?? ''),
+      firstCheckIn: kind == AttendanceKind.masuk ? now : (openShiftHint?.firstCheckIn ?? now),
+    );
+    await repo!.saveColleagueEvent(ev, nextShift: nextShift);
+    return AttendanceResult(ev, false, colleagueName: colleague.name);
   }
 
   Future<void> _unlinked(String companyName) async {
@@ -419,12 +648,38 @@ class Session extends ChangeNotifier {
     await _resolve();
   }
 
-  /// [template] berasal dari [FaceRecognition.buildTemplate]; disimpan hanya di perangkat.
+  /// [template] berasal dari [FaceRecognition.buildTemplate]; disimpan lokal dan dienkripsi ke server.
   Future<void> completeFaceEnrollment(String template) async {
-    await FaceStore.save(person!.uid, template);
-    try {
-      await repo!.markFaceRegistered(ref!);
-    } catch (_) {}
+    final p = person!;
+    final e = employee;
+    await FaceStore.save(p.uid, template);
+    if (!isDemo && e != null && repo != null) {
+      final answers = _pendingSecurityAnswers;
+      if (answers != null && answers.length == 3) {
+        final vault = await FaceVaultCrypto.create(
+          employeeId: e.id,
+          uid: p.uid,
+          template: template,
+          answers: answers,
+          name: e.name,
+          employeeNo: e.employeeNo,
+          position: e.position,
+          policy: e.policy.name,
+          projectIds: e.projectIds,
+          scheduleStart: e.scheduleStart,
+          scheduleEnd: e.scheduleEnd,
+          workDays: e.workDays,
+        );
+        final emailKey = p.email.trim().isEmpty ? null : await FaceVaultCrypto.lookupDocId('email', p.email);
+        final noKey = e.employeeNo.trim().isEmpty ? null : await FaceVaultCrypto.lookupDocId('no', e.employeeNo);
+        await repo!.saveFaceVault(e.companyId, vault, emailLookupId: emailKey, employeeNoLookupId: noKey);
+        faceVault = vault;
+      }
+      _pendingSecurityAnswers = null;
+      try {
+        await repo!.markFaceRegistered(ref!);
+      } catch (_) {}
+    }
     employee = employee == null ? null : Employee.fromMap(employee!.id, employee!.companyId, {...employee!.toMap(), 'faceRegistered': true});
     await _resolve();
   }
@@ -436,6 +691,8 @@ class Session extends ChangeNotifier {
     person = null;
     employee = null;
     company = null;
+    faceVault = null;
+    _pendingSecurityAnswers = null;
     _projects = [];
     _recent = [];
     myRequests = [];
@@ -676,6 +933,16 @@ class Session extends ChangeNotifier {
     if (isDemo || online) {
       try {
         await repo!.saveEvent(ev).timeout(const Duration(seconds: 12));
+        if (!isDemo) {
+          final hint = VaultShiftHint(
+            date: date,
+            open: kind != AttendanceKind.pulang,
+            projectId: kind == AttendanceKind.pulang ? null : project?.id,
+            projectName: kind == AttendanceKind.pulang ? '' : (project?.name ?? ''),
+            firstCheckIn: kind == AttendanceKind.masuk ? now : (shift?.masuk?.time ?? now),
+          );
+          unawaited(repo!.updateVaultShiftHint(cid, e.id, hint));
+        }
         return AttendanceResult(ev, false, overtimeToOffer: offer);
       } catch (_) {
         if (isDemo) rethrow;

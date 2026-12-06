@@ -11,7 +11,9 @@ import '../widgets/viewfinder.dart';
 /// Tidak ada tombol rekam: wajah direkam sendiri setelah tiap gerakan liveness terdeteksi.
 /// Deteksi dan perekaman dikerjakan [FaceRecognition]; layar ini hanya menampilkan alurnya.
 class FaceEnrollScreen extends StatefulWidget {
-  const FaceEnrollScreen({super.key});
+  final bool isUpdate;
+  final Future<void> Function(String template)? onComplete;
+  const FaceEnrollScreen({super.key, this.isUpdate = false, this.onComplete});
 
   @override
   State<FaceEnrollScreen> createState() => _FaceEnrollScreenState();
@@ -111,10 +113,20 @@ class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBinding
       });
     }
     setState(() => _finishing = true);
-    await context.read<Session>().completeFaceEnrollment(_face.buildTemplate(_samples));
+    final template = _face.buildTemplate(_samples);
+    if (widget.onComplete != null) {
+      await widget.onComplete!(template);
+      if (mounted) Navigator.of(context).pop(true);
+    } else {
+      await context.read<Session>().completeFaceEnrollment(template);
+    }
   }
 
   Future<void> _cancel() async {
+    if (widget.isUpdate) {
+      Navigator.of(context).pop(false);
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -146,11 +158,16 @@ class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBinding
         : (_faceSeen || done > 0 ? 'Merekam wajah…' : 'Mendeteksi wajah…');
 
     return PopScope(
-      canPop: false,
+      canPop: widget.isUpdate,
       child: Scaffold(
         body: SafeArea(
           child: Column(children: [
-            ScreenHeader(title: 'Kenali wajah Anda', subtitle: 'Login pertama · Perekaman otomatis', onLeading: _cancel),
+            ScreenHeader(
+              title: widget.isUpdate ? 'Perbarui data wajah' : 'Kenali wajah Anda',
+              subtitle: widget.isUpdate ? 'Perekaman otomatis' : 'Langkah 2 dari 2 · Perekaman otomatis',
+              back: widget.isUpdate,
+              onLeading: _cancel,
+            ),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
@@ -202,7 +219,7 @@ class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBinding
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Icon(Icons.lock_outline_rounded, size: 13, color: AppColors.textFaint),
                 SizedBox(width: 5),
-                Text('Disimpan hanya di perangkat ini untuk verifikasi presensi', style: T.tiny),
+                Text('Data wajah dienkripsi & dilindungi pertanyaan keamanan', style: T.tiny),
               ]),
             ),
           ]),

@@ -98,7 +98,15 @@ class _AttendanceSuccessScreenState extends State<AttendanceSuccessScreen> {
               const SizedBox(height: 14),
               Center(child: Text(heading, style: T.h2, textAlign: TextAlign.center)),
               const SizedBox(height: 6),
-              Center(child: Text('${kind.label} Anda sudah tercatat.', style: T.bodyMuted)),
+              Center(
+                child: Text(
+                  widget.result.colleagueName != null
+                      ? '${kind.label} atas nama ${widget.result.colleagueName} sudah tercatat.'
+                      : '${kind.label} Anda sudah tercatat.',
+                  style: T.bodyMuted,
+                  textAlign: TextAlign.center,
+                ),
+              ),
               const SizedBox(height: 18),
               AppCard(
                 child: Column(children: [
@@ -106,7 +114,8 @@ class _AttendanceSuccessScreenState extends State<AttendanceSuccessScreen> {
                   const SizedBox(height: 8),
                   Divider(height: 1, color: AppColors.divider),
                   const SizedBox(height: 6),
-                  KV('Karyawan', e.name),
+                  KV('Karyawan', widget.result.colleagueName ?? e.name),
+                  if (widget.result.colleagueName != null) const KV('Dicatat lewat', 'HP rekan'),
                   KV('Tanggal', Fmt.date(ev.time)),
                   KV('Waktu', Fmt.timeWib(ev.time)),
                   KV('Lokasi', where),
