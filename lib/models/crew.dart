@@ -147,6 +147,15 @@ class CrewDay {
   int count(CrewStatus s) => entries.values.where((e) => e.status == s).length;
 }
 
+/// Lembar yang ditampilkan untuk tanggal [date] setelah aliran mengirim [incoming].
+/// Lembar tanggal lain tidak pernah dipakai: setelah pindah hari, StreamBuilder masih
+/// membawa data hari sebelumnya, dan menandai di atasnya akan menyimpan ke tanggal itu.
+/// Bila aliran belum punya dokumen (null), [current] (tanda yang baru disimpan) dipertahankan.
+CrewDay? crewSheetFor(String date, CrewDay? current, CrewDay? incoming) {
+  final next = (incoming != null && incoming.date == date) ? incoming : current;
+  return next?.date == date ? next : null;
+}
+
 /// Tanggal-tanggal Senin–Minggu dari minggu yang memuat [d].
 List<String> weekDates(DateTime d) {
   final monday = Fmt.dayOnly(d).subtract(Duration(days: d.weekday - 1));

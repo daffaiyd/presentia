@@ -49,6 +49,20 @@ void main() {
     expect(text, contains('Total: 1,5 hari kerja, lembur 1,5 jam'));
   });
 
+  test('day sheet never carries over from another date', () {
+    final fri = day('2026-11-06', {'w1': e('Slamet', CrewStatus.absen)});
+    final thu = day('2026-11-05', {'w1': e('Slamet', CrewStatus.hadir)});
+    // Pindah ke Kamis: StreamBuilder masih membawa lembar Jumat, Kamis belum ada dokumennya.
+    expect(crewSheetFor('2026-11-05', null, fri), isNull);
+    expect(crewSheetFor('2026-11-05', fri, null), isNull);
+    // Tanda yang baru disimpan tetap terlihat sampai dokumennya terkirim balik.
+    expect(crewSheetFor('2026-11-05', thu, null), same(thu));
+    expect(crewSheetFor('2026-11-05', thu, fri), same(thu));
+    // Dokumen dari aliran untuk tanggal yang benar selalu dipakai.
+    final thuSaved = day('2026-11-05', {'w1': e('Slamet', CrewStatus.setengah)});
+    expect(crewSheetFor('2026-11-05', thu, thuSaved), same(thuSaved));
+  });
+
   test('crew day map round trip keeps entries', () {
     final d = const CrewDay(date: '2026-11-05', projectName: 'Proyek Uji')
         .withEntry('w1', const CrewEntry(name: 'Slamet', role: 'Tukang', status: CrewStatus.setengah, overtimeHours: 1, note: 'pulang siang'));
