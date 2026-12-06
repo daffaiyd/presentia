@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../core/formatters.dart';
@@ -84,7 +84,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                 padding: const EdgeInsets.all(12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    const Expanded(child: Text('Lokasi saat ini', style: T.title)),
+                    Expanded(child: Text('Lokasi saat ini', style: T.title)),
                     if (pos != null && p != null) inRadius ? const Pill('Dalam radius', tone: Tone.success) : const Pill('Di luar radius', tone: Tone.warning),
                   ]),
                   const SizedBox(height: 10),
@@ -107,7 +107,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                 ]),
               ),
               const SizedBox(height: 16),
-              const Text('Alasan Absen Darurat', style: T.label),
+              Text('Alasan Absen Darurat', style: T.label),
               const SizedBox(height: 6),
               TextField(
                 controller: _reason,
@@ -128,13 +128,13 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(e.supervisorName == null ? 'Admin perusahaan' : '${e.supervisorName} · Atasan', style: T.label),
                       const SizedBox(height: 2),
-                      const Text('Kehadiran ditinjau setelah dikirim', style: T.small),
+                      Text('Kehadiran ditinjau setelah dikirim', style: T.small),
                     ]),
                   ),
                 ]),
               ),
               const SizedBox(height: 10),
-              const Text('Sebelum dikirim, wajah Anda akan diverifikasi terlebih dahulu.', style: T.tiny),
+              Text('Sebelum dikirim, wajah Anda akan diverifikasi terlebih dahulu.', style: T.tiny),
             ]),
           ),
           BottomActions(children: [

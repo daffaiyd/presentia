@@ -90,14 +90,14 @@ class _InviteScreenState extends State<InviteScreen> {
               const SizedBox(height: 26),
               Text('Halo, ${s.person?.name ?? ''}', style: T.h1),
               const SizedBox(height: 6),
-              const Text('Masukkan kode undangan dari admin perusahaan untuk menautkan akun Anda dengan data karyawan.', style: T.bodyMuted),
+              Text('Masukkan kode undangan dari admin perusahaan untuk menautkan akun Anda dengan data karyawan.', style: T.bodyMuted),
               const SizedBox(height: 18),
               if (_notice != null) ...[
                 InfoBanner(_notice!, tone: Tone.warning, icon: Icons.link_off_rounded),
                 const SizedBox(height: 14),
               ],
               if (p == null) ...[
-                const Text('Kode undangan', style: T.label),
+                Text('Kode undangan', style: T.label),
                 const SizedBox(height: 6),
                 TextField(
                   controller: _code,
@@ -112,14 +112,14 @@ class _InviteScreenState extends State<InviteScreen> {
                   decoration: fieldDecoration(error: _error).copyWith(counterText: ''),
                 ),
                 const SizedBox(height: 8),
-                const Text('8 huruf/angka, contoh format: ABCD-2345. Kode berlaku 7 hari dan hanya bisa dipakai sekali.', style: T.small),
+                Text('8 huruf/angka, contoh format: ABCD-2345. Kode berlaku 7 hari dan hanya bisa dipakai sekali.', style: T.small),
               ] else ...[
                 AppCard(
                   color: AppColors.primaryTint,
                   borderColor: AppColors.primaryLine,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
-                      const IconBox(Icons.apartment_rounded, size: 40, bg: Colors.white),
+                      IconBox(Icons.apartment_rounded, size: 40, bg: AppColors.surface),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -130,10 +130,10 @@ class _InviteScreenState extends State<InviteScreen> {
                       ),
                     ]),
                     const SizedBox(height: 12),
-                    const Divider(height: 1, color: AppColors.primaryLine),
+                    Divider(height: 1, color: AppColors.primaryLine),
                     const SizedBox(height: 10),
-                    const Text(
-                      'Akun Anda akan ditautkan ke data karyawan ini dan diikat ke HP ini. Presensi hanya bisa dilakukan dari HP ini.',
+                    Text(
+                      'Akun Anda akan ditautkan ke data karyawan ini.',
                       style: T.small,
                     ),
                   ]),
@@ -146,7 +146,7 @@ class _InviteScreenState extends State<InviteScreen> {
                 Center(
                   child: TextButton(
                     onPressed: _busy ? null : () => setState(() => _preview = null),
-                    child: const Text('Bukan Anda? Masukkan kode lain', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
+                    child: Text('Bukan Anda? Masukkan kode lain', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
                   ),
                 ),
               ],
@@ -164,12 +164,12 @@ class _InviteScreenState extends State<InviteScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const Text('Riwayat pekerjaan', style: T.label),
+                          Text('Riwayat pekerjaan', style: T.label),
                           const SizedBox(height: 2),
                           Text('${list.length} perusahaan · lihat riwayat presensi', style: T.small),
                         ]),
                       ),
-                      const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+                      Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
                     ]),
                   );
                 },
@@ -187,7 +187,7 @@ class _InviteScreenState extends State<InviteScreen> {
               Text('Masuk sebagai ${s.person?.email ?? ''} · ', style: T.small),
               GestureDetector(
                 onTap: () => context.read<Session>().logout(),
-                child: const Text('Keluar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.red)),
+                child: Text('Keluar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.red)),
               ),
             ]),
           ]),

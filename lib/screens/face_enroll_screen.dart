@@ -122,7 +122,7 @@ class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBinding
         content: const Text('Perekaman wajah wajib dilakukan sebelum presensi. Anda akan keluar dari akun.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Lanjutkan')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Keluar', style: TextStyle(color: AppColors.red))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text('Keluar', style: TextStyle(color: AppColors.red))),
         ],
       ),
     );
@@ -155,9 +155,9 @@ class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBinding
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Sekali rekam, siap absen.', style: T.h2),
+                  Text('Sekali rekam, siap absen.', style: T.h2),
                   const SizedBox(height: 6),
-                  const Text('Wajah disimpan otomatis untuk presensi berikutnya.', style: T.bodyMuted),
+                  Text('Wajah disimpan otomatis untuk presensi berikutnya.', style: T.bodyMuted),
                   const SizedBox(height: 16),
                   Viewfinder(
                     controller: _face.controller,
@@ -189,7 +189,7 @@ class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBinding
                     ],
                   ]),
                   const SizedBox(height: 10),
-                  const Text('Jangan tutup layar. Setelah selesai, Anda akan masuk ke Beranda.', style: T.small),
+                  Text('Jangan tutup layar. Setelah selesai, Anda akan masuk ke Beranda.', style: T.small),
                   if (_cameraError != null) ...[
                     const SizedBox(height: 12),
                     InfoBanner(_cameraError!, tone: Tone.danger, icon: Icons.no_photography_outlined),
@@ -199,7 +199,7 @@ class _FaceEnrollScreenState extends State<FaceEnrollScreen> with WidgetsBinding
             ),
             Padding(
               padding: const EdgeInsets.only(bottom: 14),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: const [
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Icon(Icons.lock_outline_rounded, size: 13, color: AppColors.textFaint),
                 SizedBox(width: 5),
                 Text('Disimpan hanya di perangkat ini untuk verifikasi presensi', style: T.tiny),

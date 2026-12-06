@@ -171,7 +171,7 @@ class FirebaseRepository implements Repository {
   }
 
   @override
-  Future<Person> redeemInvite(Person me, InvitePreview inv, String deviceId) async {
+  Future<Person> redeemInvite(Person me, InvitePreview inv) async {
     if (me.employment != null) throw AuthFailure('Akun Anda masih tertaut ke ${me.employment!.companyName}.');
     final empRef = _db.doc('${_c(inv.companyId)}/employees/${inv.employeeId}');
     final batch = _db.batch()
@@ -181,8 +181,6 @@ class FirebaseRepository implements Repository {
         'linkedEmail': me.email,
         'linkedAt': FieldValue.serverTimestamp(),
         'linkedVia': inv.code,
-        'deviceId': deviceId,
-        'deviceBoundAt': FieldValue.serverTimestamp(),
       });
     final ref = EmploymentRef(companyId: inv.companyId, employeeId: inv.employeeId, companyName: inv.companyName);
     batch.update(_db.collection('users').doc(me.uid), {'employment': ref.toMap()});
@@ -244,10 +242,6 @@ class FirebaseRepository implements Repository {
   @override
   Stream<List<Project>> watchProjects(String cid) =>
       _db.collection('${_c(cid)}/projects').snapshots().map((q) => q.docs.map((d) => Project.fromMap(d.id, d.data())).toList());
-
-  @override
-  Future<void> bindDevice(EmploymentRef r, String deviceId) =>
-      _emp(r).update({'deviceId': deviceId, 'deviceBoundAt': FieldValue.serverTimestamp()}).timeout(const Duration(seconds: 12));
 
   @override
   Future<void> markFaceRegistered(EmploymentRef r) =>

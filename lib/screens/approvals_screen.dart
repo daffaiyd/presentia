@@ -46,13 +46,13 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 20), children: [
               SectionTitle('Menunggu keputusan', trailing: waiting.isEmpty ? null : Pill('${waiting.length}', tone: Tone.warning)),
               if (waiting.isEmpty)
-                const AppCard(child: Text('Tidak ada pengajuan yang menunggu.', style: T.bodyMuted))
+                AppCard(child: Text('Tidak ada pengajuan yang menunggu.', style: T.bodyMuted))
               else
                 for (final r in waiting) ...[RequestCard(r, showName: true, onTap: () => open(r)), const SizedBox(height: 8)],
               const SizedBox(height: 18),
               const SectionTitle('Sudah diputuskan'),
               if (decided.isEmpty)
-                const AppCard(child: Text('Belum ada keputusan dalam 30 hari terakhir.', style: T.bodyMuted))
+                AppCard(child: Text('Belum ada keputusan dalam 30 hari terakhir.', style: T.bodyMuted))
               else
                 for (final r in decided) ...[RequestCard(r, showName: true, onTap: () => open(r)), const SizedBox(height: 8)],
               const FooterNote('Menampilkan semua yang menunggu dan keputusan 30 hari terakhir.'),
@@ -71,7 +71,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           onSelected: (_) => onTap(),
           labelStyle: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: selected ? AppColors.primary : AppColors.text),
           selectedColor: AppColors.primarySoft,
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.surface,
           side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
           showCheckmark: false,
         ),

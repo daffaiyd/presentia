@@ -102,11 +102,11 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> with WidgetsBindi
             const Spacer(),
             const IconBox(Icons.mark_email_unread_outlined, size: 56),
             const SizedBox(height: 16),
-            const Text('Verifikasi email Anda', style: T.h1),
+            Text('Verifikasi email Anda', style: T.h1),
             const SizedBox(height: 8),
             Text('Kami mengirim tautan verifikasi ke ${s.verifyEmail ?? ''}. Buka tautan itu, lalu kembali ke aplikasi.', style: T.bodyMuted),
             const SizedBox(height: 10),
-            const Text('Tidak menerima email? Periksa folder spam atau promosi. Aplikasi lanjut sendiri begitu email terverifikasi.', style: T.small),
+            Text('Tidak menerima email? Periksa folder spam atau promosi. Aplikasi lanjut sendiri begitu email terverifikasi.', style: T.small),
             const Spacer(),
             PrimaryButton(
               label: 'Saya sudah verifikasi',

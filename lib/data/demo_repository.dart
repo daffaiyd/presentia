@@ -168,7 +168,7 @@ class DemoRepository implements Repository {
   @override
   Future<InvitePreview> checkInvite(String code) => throw AuthFailure('Tidak tersedia untuk akun demo.');
   @override
-  Future<Person> redeemInvite(Person me, InvitePreview invite, String deviceId) => throw AuthFailure('Tidak tersedia untuk akun demo.');
+  Future<Person> redeemInvite(Person me, InvitePreview invite) => throw AuthFailure('Tidak tersedia untuk akun demo.');
   @override
   Future<Person> clearEmployment(Person me) async => me;
 
@@ -184,8 +184,6 @@ class DemoRepository implements Repository {
         Project(id: DemoAccounts.projectId, name: 'Proyek Demo', address: 'Mengikuti lokasi Anda saat ini', lat: 0, lng: 0, radius: 100),
       ]);
 
-  @override
-  Future<void> bindDevice(EmploymentRef ref, String deviceId) async {}
   @override
   Future<void> markFaceRegistered(EmploymentRef ref) async {}
 

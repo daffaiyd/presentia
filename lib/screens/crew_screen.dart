@@ -97,7 +97,7 @@ class _CrewScreenState extends State<CrewScreen> {
     final result = await showModalBottomSheet<CrewEntry>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (_) => _EntrySheet(worker: w, entry: cur),
     );
@@ -129,7 +129,7 @@ class _CrewScreenState extends State<CrewScreen> {
                   trailing: IconButton(
                     tooltip: 'Anggota kru',
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CrewMembersScreen())),
-                    icon: const Icon(Icons.manage_accounts_outlined, color: AppColors.text),
+                    icon: Icon(Icons.manage_accounts_outlined, color: AppColors.text),
                   ),
                 ),
                 Expanded(
@@ -154,7 +154,7 @@ class _CrewScreenState extends State<CrewScreen> {
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           child: Row(children: [
-                            const Icon(Icons.place_outlined, size: 15, color: AppColors.textMuted),
+                            Icon(Icons.place_outlined, size: 15, color: AppColors.textMuted),
                             const SizedBox(width: 6),
                             Expanded(child: Text(projectName.isEmpty ? 'Lokasi belum diketahui' : projectName, style: T.small)),
                           ]),
@@ -249,7 +249,7 @@ class _WorkerRow extends StatelessWidget {
           if (e != null)
             TextButton.icon(
               onPressed: onDetails,
-              style: TextButton.styleFrom(foregroundColor: AppColors.primary, padding: const EdgeInsets.symmetric(horizontal: 6)),
+              style: TextButton.styleFrom(foregroundColor: AppColors.primary, padding: EdgeInsets.symmetric(horizontal: 6)),
               icon: const Icon(Icons.more_time_rounded, size: 17),
               label: const Text('Lembur', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
             ),
@@ -284,7 +284,7 @@ class _StatusButton extends StatelessWidget {
       CrewStatus.absen => (AppColors.red, AppColors.redSoft, AppColors.redLine),
     };
     return Material(
-      color: selected ? bg : Colors.white,
+      color: selected ? bg : AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: selected ? line : AppColors.border)),
       child: InkWell(
         borderRadius: BorderRadius.circular(9),
@@ -351,7 +351,7 @@ class _EntrySheetState extends State<_EntrySheet> {
             const SizedBox(height: 2),
             Text('${widget.entry.status.label} · ${widget.worker.role}', style: T.small),
             const SizedBox(height: 16),
-            const Text('Jam lembur', style: T.label),
+            Text('Jam lembur', style: T.label),
             const SizedBox(height: 6),
             TextField(
               controller: _hours,
@@ -361,9 +361,9 @@ class _EntrySheetState extends State<_EntrySheet> {
               decoration: fieldDecoration(error: _error),
             ),
             const SizedBox(height: 4),
-            const Text('Dibulatkan ke setengah jam. Kosongkan bila tidak lembur.', style: T.tiny),
+            Text('Dibulatkan ke setengah jam. Kosongkan bila tidak lembur.', style: T.tiny),
             const SizedBox(height: 14),
-            const Text('Catatan', style: T.label),
+            Text('Catatan', style: T.label),
             const SizedBox(height: 6),
             TextField(
               controller: _note,
@@ -402,7 +402,7 @@ class _CrewMembersScreenState extends State<CrewMembersScreen> {
     final result = await showModalBottomSheet<CrewWorker>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (_) => _WorkerSheet(worker: w),
     );
@@ -436,7 +436,7 @@ class _CrewMembersScreenState extends State<CrewMembersScreen> {
                           Text([w.role, w.phone].where((x) => x.isNotEmpty).join(' · '), style: T.small),
                         ]),
                       ),
-                      const Icon(Icons.edit_outlined, size: 18, color: AppColors.textMuted),
+                      Icon(Icons.edit_outlined, size: 18, color: AppColors.textMuted),
                     ]),
                   ),
                 );
@@ -522,11 +522,11 @@ class _WorkerSheetState extends State<_WorkerSheet> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(widget.worker == null ? 'Tambah anggota kru' : 'Ubah anggota kru', style: T.h3),
             const SizedBox(height: 16),
-            const Text('Nama', style: T.label),
+            Text('Nama', style: T.label),
             const SizedBox(height: 6),
             TextField(controller: _name, maxLength: 100, textCapitalization: TextCapitalization.words, style: T.body, decoration: fieldDecoration().copyWith(counterText: '')),
             const SizedBox(height: 14),
-            const Text('Peran', style: T.label),
+            Text('Peran', style: T.label),
             const SizedBox(height: 8),
             Wrap(spacing: 6, runSpacing: 6, children: [
               for (final r in roles)
@@ -537,12 +537,12 @@ class _WorkerSheetState extends State<_WorkerSheet> {
                   selectedColor: AppColors.primarySoft,
                   labelStyle: TextStyle(fontSize: 12.5, color: _role == r ? AppColors.primary : AppColors.text, fontWeight: FontWeight.w600),
                   side: BorderSide(color: _role == r ? AppColors.primaryLine : AppColors.border),
-                  backgroundColor: Colors.white,
+                  backgroundColor: AppColors.surface,
                   showCheckmark: false,
                 ),
             ]),
             const SizedBox(height: 14),
-            const Text('No. HP (opsional)', style: T.label),
+            Text('No. HP (opsional)', style: T.label),
             const SizedBox(height: 6),
             TextField(
               controller: _phone,
@@ -559,8 +559,8 @@ class _WorkerSheetState extends State<_WorkerSheet> {
                 value: _active,
                 onChanged: (v) => setState(() => _active = v),
                 activeThumbColor: AppColors.primary,
-                title: const Text('Masih bekerja di kru', style: T.label),
-                subtitle: const Text('Anggota tidak aktif tidak muncul di absensi harian, tetapi tetap ada di rekap lama.', style: T.small),
+                title: Text('Masih bekerja di kru', style: T.label),
+                subtitle: Text('Anggota tidak aktif tidak muncul di absensi harian, tetapi tetap ada di rekap lama.', style: T.small),
               ),
             ],
             if (_error != null) ...[

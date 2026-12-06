@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../core/formatters.dart';
@@ -10,6 +10,7 @@ import '../models/models.dart';
 import '../services/navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/project_map.dart';
+import '../widgets/update_sheet.dart';
 import 'crew_screen.dart';
 import 'leave_request_screen.dart';
 import 'main_shell.dart';
@@ -21,6 +22,7 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final s = context.watch<Session>();
     final e = s.employee;
     final now = DateTime.now();
@@ -45,6 +47,13 @@ class HomeScreen extends StatelessWidget {
             GestureDetector(onTap: onOpenProfile, child: AvatarInitials(e?.name ?? s.person?.name ?? '', size: 38)),
           ]),
           const SizedBox(height: 14),
+          if (s.availableUpdate != null) ...[
+            UpdateBanner(
+              update: s.availableUpdate!,
+              onTap: () => showUpdateSheet(context, s.availableUpdate!, onDismissed: () => s.dismissUpdatePopup()),
+            ),
+            const SizedBox(height: 10),
+          ],
           if (!s.isDemo && !s.online) ...[
             const InfoBanner('Tidak ada koneksi. Presensi tetap bisa dilakukan dan disimpan di perangkat.', icon: Icons.cloud_off_rounded, tone: Tone.warning),
             const SizedBox(height: 10),
@@ -64,7 +73,7 @@ class HomeScreen extends StatelessWidget {
                 },
                 child: Text(
                   s.locState == LocState.denied ? 'Izinkan lokasi' : 'Buka pengaturan',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.red, decoration: TextDecoration.underline),
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.red, decoration: TextDecoration.underline),
                 ),
               ),
             ),
@@ -142,22 +151,22 @@ class _CrewTodayCardState extends State<_CrewTodayCard> {
             }
             final done = active.isNotEmpty && recorded >= active.length;
             return AppCard(
-              color: done ? Colors.white : AppColors.primaryTint,
+              color: done ? AppColors.surface : AppColors.primaryTint,
               borderColor: done ? AppColors.border : AppColors.primaryLine,
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CrewScreen())),
               padding: const EdgeInsets.all(12),
               child: Row(children: [
-                IconBox(Icons.groups_outlined, size: 38, bg: done ? AppColors.primarySoft : Colors.white),
+                IconBox(Icons.groups_outlined, size: 38, bg: done ? AppColors.primarySoft : AppColors.surface),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Absensi kru hari ini', style: T.label),
+                    Text('Absensi kru hari ini', style: T.label),
                     const SizedBox(height: 2),
                     Text(subtitle, style: T.small),
                   ]),
                 ),
                 if (done) const Pill('Lengkap', tone: Tone.success),
-                const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+                Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
               ]),
             );
           },
@@ -195,13 +204,13 @@ class _ProjectCardState extends State<_ProjectCard> {
     if (all.length <= 1) return _go([shown]);
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (c) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Navigasi ke lokasi kerja', style: T.h3),
+            Text('Navigasi ke lokasi kerja', style: T.h3),
             const SizedBox(height: 4),
             Text('Anda ditugaskan di ${all.length} lokasi. Rute dibuka di Google Maps dari posisi Anda sekarang.', style: T.small),
             const SizedBox(height: 12),
@@ -228,7 +237,7 @@ class _ProjectCardState extends State<_ProjectCard> {
                         ),
                       ]),
                     ),
-                    const Icon(Icons.directions_rounded, color: AppColors.primary),
+                    Icon(Icons.directions_rounded, color: AppColors.primary),
                     const SizedBox(width: 6),
                   ]),
                 ),
@@ -302,7 +311,7 @@ class _ProjectCardState extends State<_ProjectCard> {
           else
             const Pill('Di luar radius', tone: Tone.warning, icon: Icons.warning_amber_rounded),
           const SizedBox(width: 8),
-          if (d != null) Expanded(child: Text('${Fmt.meters(d)} dari titik', style: T.small, overflow: TextOverflow.ellipsis)) else const Spacer(),
+          if (d != null) Expanded(child: Text('${Fmt.meters(d)} dari titik', style: T.small, overflow: TextOverflow.ellipsis)) else Spacer(),
           if (p != null)
             TextButton.icon(
               onPressed: () => _navigate(s, p),
@@ -320,7 +329,7 @@ class _ProjectCardState extends State<_ProjectCard> {
         ]),
         if (multi) ...[
           const SizedBox(height: 10),
-          const Divider(height: 1, color: AppColors.divider),
+          Divider(height: 1, color: AppColors.divider),
           const SizedBox(height: 8),
           Text('Lokasi kerja Anda · ketuk untuk melihat di peta', style: T.tiny.copyWith(fontWeight: FontWeight.w600, color: AppColors.textMuted)),
           const SizedBox(height: 6),
@@ -355,7 +364,7 @@ class _SiteChip extends StatelessWidget {
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? AppColors.primarySoft : Colors.white,
+        color: selected ? AppColors.primarySoft : AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: selected ? AppColors.primaryLine : AppColors.border)),
         child: InkWell(
           borderRadius: BorderRadius.circular(9),
@@ -365,7 +374,7 @@ class _SiteChip extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (here) ...[const Icon(Icons.check_circle_rounded, size: 14, color: AppColors.primary), const SizedBox(width: 5)],
+                if (here) ...[Icon(Icons.check_circle_rounded, size: 14, color: AppColors.primary), SizedBox(width: 5)],
                 Text(project.name, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: fg)),
                 if (distance != null) Text(' · ${Fmt.meters(distance!)}', style: TextStyle(fontSize: 12, color: selected ? AppColors.primary : AppColors.textMuted)),
               ]),
@@ -426,14 +435,14 @@ class _TodayCard extends StatelessWidget {
 
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [const Expanded(child: Text('Kehadiran hari ini', style: T.title)), badge]),
+        Row(children: [Expanded(child: Text('Kehadiran hari ini', style: T.title)), badge]),
         const SizedBox(height: 12),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: _timeCol('Masuk', shift?.masuk, s)),
           Expanded(child: _timeCol('Pulang', shift?.pulang, s)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Jadwal', style: T.small),
+              Text('Jadwal', style: T.small),
               const SizedBox(height: 4),
               Text(e == null || e.policy == AttendancePolicy.none ? '—' : '${Fmt.hhmm(e.scheduleStart)}–${Fmt.hhmm(e.scheduleEnd)}', style: T.label.copyWith(fontSize: 13)),
             ]),
@@ -442,7 +451,7 @@ class _TodayCard extends StatelessWidget {
         if (where != null) ...[
           const SizedBox(height: 10),
           Row(children: [
-            const Icon(Icons.place_outlined, size: 15, color: AppColors.primary),
+            Icon(Icons.place_outlined, size: 15, color: AppColors.primary),
             const SizedBox(width: 6),
             Expanded(child: Text(where, style: T.small.copyWith(color: AppColors.text))),
           ]),
@@ -470,7 +479,7 @@ class _TodayCard extends StatelessWidget {
           Center(
             child: TextButton(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RequestStatusScreen(request: pendingEm))),
-              child: const Text('Lihat status pengajuan', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600, fontSize: 12.5)),
+              child: Text('Lihat status pengajuan', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600, fontSize: 12.5)),
             ),
           ),
         ],
@@ -483,7 +492,7 @@ class _TodayCard extends StatelessWidget {
         const SizedBox(height: 2),
         Row(children: [
           Text(m == null ? '— —' : Fmt.time(m.time), style: T.h2.copyWith(fontSize: m == null ? 16 : 22, color: m == null ? AppColors.textFaint : AppColors.text)),
-          if (m != null && s.isPendingOffline(m.id)) ...[const SizedBox(width: 4), const Icon(Icons.cloud_off_rounded, size: 13, color: AppColors.amber)],
+          if (m != null && s.isPendingOffline(m.id)) ...[SizedBox(width: 4), Icon(Icons.cloud_off_rounded, size: 13, color: AppColors.amber)],
         ]),
       ]);
 }
@@ -500,13 +509,13 @@ class _ActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppCard(
       onTap: onTap,
-      color: highlighted ? AppColors.amberSoft : Colors.white,
+      color: highlighted ? AppColors.amberSoft : AppColors.surface,
       borderColor: highlighted ? AppColors.amberLine : AppColors.border,
       padding: const EdgeInsets.all(12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         IconBox(icon,
             size: 32,
-            bg: highlighted ? const Color(0xFFFBE3BA) : AppColors.primarySoft,
+            bg: highlighted ? Color(0xFFFBE3BA) : AppColors.primarySoft,
             fg: highlighted ? AppColors.amber : AppColors.primary),
         const SizedBox(height: 10),
         Text(title, style: T.label),

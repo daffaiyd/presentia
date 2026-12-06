@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../data/session.dart';
 import '../models/models.dart';
 import '../widgets/common.dart';
+import '../widgets/update_sheet.dart';
 import 'approvals_screen.dart';
 import 'crew_screen.dart';
 import 'employment_history_screen.dart';
@@ -22,7 +23,7 @@ class ProfileScreen extends StatelessWidget {
         content: const Text('Data wajah tetap tersimpan di perangkat ini. Anda dapat masuk kembali dengan akun yang sama.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Keluar', style: TextStyle(color: AppColors.red))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text('Keluar', style: TextStyle(color: AppColors.red))),
         ],
       ),
     );
@@ -36,7 +37,7 @@ class ProfileScreen extends StatelessWidget {
           content: Text('${s.pending.length} catatan presensi offline belum tersinkron. Catatan tetap tersimpan dan dikirim saat Anda masuk kembali.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
-            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tetap keluar', style: TextStyle(color: AppColors.red))),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: Text('Tetap keluar', style: TextStyle(color: AppColors.red))),
           ],
         ),
       );
@@ -48,14 +49,16 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final s = context.watch<Session>();
+    final theme = context.watch<ThemeController>();
     final e = s.employee;
     final projects = s.myProjects.map((p) => p.name).join(', ');
     final days = (e?.workDays ?? const []).map((d) => Fmt.daysShort[d - 1]).join(', ');
     return SafeArea(
       bottom: false,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 20), children: [
-        const Text('Profil', style: T.h1),
+        Text('Profil', style: T.h1),
         const SizedBox(height: 16),
         AppCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -78,7 +81,7 @@ class ProfileScreen extends StatelessWidget {
               if (s.isDemo) const Pill('Akun demo · data lokal', tone: Tone.neutral),
             ]),
             const SizedBox(height: 10),
-            const Divider(height: 1, color: AppColors.divider),
+            Divider(height: 1, color: AppColors.divider),
             const SizedBox(height: 6),
             KV('Perusahaan', s.company?.name ?? s.person?.employment?.companyName ?? '-'),
             KV('Lokasi kerja', projects.isEmpty ? '-' : projects),
@@ -123,14 +126,45 @@ class ProfileScreen extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 18),
+        Text('TAMPILAN', style: T.tiny.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textMuted)),
+        const SizedBox(height: 8),
+        _ThemeCard(mode: theme.mode, onChanged: theme.setMode),
+        const SizedBox(height: 12),
         _LinkCard(
           icon: Icons.history_rounded,
           title: 'Riwayat pekerjaan',
           subtitle: 'Perusahaan sebelumnya dan riwayat presensinya',
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EmploymentHistoryScreen())),
         ),
+        const SizedBox(height: 8),
+        _LinkCard(
+          icon: Icons.system_update_rounded,
+          title: s.availableUpdate != null ? 'Pembaruan tersedia (v${s.availableUpdate!.latestVersion})' : 'Periksa pembaruan',
+          subtitle: s.checkingUpdate
+              ? 'Memeriksa versi terbaru…'
+              : (s.availableUpdate != null
+                  ? 'Ketuk untuk melihat perubahan dan mengunduh'
+                  : (s.appVersion.isEmpty ? 'Periksa versi terbaru aplikasi' : 'Versi terpasang ${s.appVersion}')),
+          highlighted: s.availableUpdate != null,
+          onTap: () async {
+            if (s.availableUpdate != null) {
+              await showUpdateSheet(context, s.availableUpdate!, onDismissed: () => s.dismissUpdatePopup());
+              return;
+            }
+            if (s.checkingUpdate) return;
+            final res = await s.checkForUpdate(manual: true);
+            if (!context.mounted) return;
+            if (res.failed) {
+              showSnack(context, 'Gagal memeriksa pembaruan. Periksa koneksi internet.');
+            } else if (res.update != null) {
+              await showUpdateSheet(context, res.update!, onDismissed: () => s.dismissUpdatePopup());
+            } else {
+              showSnack(context, s.appVersion.isEmpty ? 'Aplikasi sudah versi terbaru.' : 'Aplikasi sudah versi terbaru (${s.appVersion}).');
+            }
+          },
+        ),
         const SizedBox(height: 14),
-        const Text('Perubahan data karyawan dapat diajukan melalui admin perusahaan.', style: T.small),
+        Text('Perubahan data karyawan dapat diajukan melalui admin perusahaan.', style: T.small),
         const SizedBox(height: 14),
         SecondaryButton(
           label: 'Keluar',
@@ -141,7 +175,7 @@ class ProfileScreen extends StatelessWidget {
           onPressed: () => _logout(context),
         ),
         const SizedBox(height: 16),
-        const Center(child: Text('Presentia · Versi 2.0.0', style: T.tiny)),
+        Center(child: Text(s.appVersion.isEmpty ? 'Presentia' : 'Presentia · Versi ${s.appVersion}', style: T.tiny)),
       ]),
     );
   }
@@ -158,12 +192,12 @@ class _LinkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AppCard(
-        color: highlighted ? AppColors.primaryTint : Colors.white,
+        color: highlighted ? AppColors.primaryTint : AppColors.surface,
         borderColor: highlighted ? AppColors.primaryLine : AppColors.border,
         onTap: onTap,
         padding: const EdgeInsets.all(12),
         child: Row(children: [
-          IconBox(icon, size: 36, bg: highlighted ? Colors.white : AppColors.primarySoft),
+          IconBox(icon, size: 36, bg: highlighted ? AppColors.surface : AppColors.primarySoft),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -173,7 +207,91 @@ class _LinkCard extends StatelessWidget {
             ]),
           ),
           if (badge > 0) ...[Pill('$badge', tone: Tone.warning), const SizedBox(width: 4)],
-          const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+          Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
         ]),
       );
+}
+
+class _ThemeCard extends StatelessWidget {
+  final ThemeMode mode;
+  final ValueChanged<ThemeMode> onChanged;
+  const _ThemeCard({required this.mode, required this.onChanged});
+
+  static const _options = [
+    (ThemeMode.system, Icons.brightness_auto_rounded, 'Sistem'),
+    (ThemeMode.light, Icons.light_mode_outlined, 'Terang'),
+    (ThemeMode.dark, Icons.dark_mode_outlined, 'Gelap'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const IconBox(Icons.contrast_rounded, size: 34),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Tema aplikasi', style: T.label),
+              const SizedBox(height: 2),
+              Text('Default mengikuti pengaturan perangkat', style: T.small),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          for (var i = 0; i < _options.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: _ThemeOption(
+                icon: _options[i].$2,
+                label: _options[i].$3,
+                selected: mode == _options[i].$1,
+                onTap: () => onChanged(_options[i].$1),
+              ),
+            ),
+          ],
+        ]),
+      ]),
+    );
+  }
+}
+
+class _ThemeOption extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _ThemeOption({required this.icon, required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primarySoft : AppColors.bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(9),
+        side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 15, color: selected ? AppColors.primary : AppColors.textMuted),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? AppColors.primary : AppColors.textMuted,
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }

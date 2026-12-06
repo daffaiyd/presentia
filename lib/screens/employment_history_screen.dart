@@ -66,7 +66,7 @@ class _EmploymentHistoryScreenState extends State<EmploymentHistoryScreen> {
                         if (active?.companyId == h.companyId && active?.employeeId == h.employeeId)
                           const Pill('Aktif', tone: Tone.success)
                         else
-                          const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+                          Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
                       ]),
                     ),
                     const SizedBox(height: 8),
@@ -131,7 +131,7 @@ class _PastAttendanceScreenState extends State<PastAttendanceScreen> {
                     color: AppColors.primaryTint,
                     borderColor: AppColors.primaryLine,
                     child: Row(children: [
-                      const IconBox(Icons.event_available_outlined, size: 38, bg: Colors.white),
+                      IconBox(Icons.event_available_outlined, size: 38, bg: AppColors.surface),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

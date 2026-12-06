@@ -3,13 +3,19 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
+import 'face_liveness.dart';
+
+export 'face_liveness.dart' show LivenessFaceRecognition, LivenessTracker, framingHint, framingHintForBox;
+
 /// Kontrak pengenalan wajah Presentia.
 ///
-/// Cabang `collab-face-recognition` hanya berisi antarmuka (layar "Kenali wajah Anda" dan "Scan Wajah") tanpa
-/// mesin pengenalan wajah. Tim pengenalan wajah mengimplementasikan [FaceRecognition], lalu
-/// mengganti [FaceRecognition.instance] dengan implementasinya. Sampai saat itu dipakai
-/// [PlaceholderFaceRecognition], yang SELALU berhasil dan menerima wajah siapa pun.
-/// Jangan merilis aplikasi ke pengguna dengan placeholder ini.
+/// Cabang `collab-face-recognition` sudah menyertakan deteksi liveness nyata (ML Kit) melalui
+/// [LivenessFaceRecognition], tetapi belum memiliki mesin pencocokan wajah (embedding & matching).
+/// Tim pengenalan wajah dapat mewarisi [LivenessFaceRecognition] (untuk tetap memakai liveness bawaan)
+/// atau mengimplementasikan [FaceRecognition] penuh, lalu mengganti [FaceRecognition.instance].
+/// Sampai saat itu dipakai [PlaceholderFaceRecognition], yang menjalankan liveness nyata tetapi
+/// SELALU menerima wajah siapa pun saat pencocokan. Jangan merilis aplikasi ke pengguna dengan
+/// placeholder ini.
 ///
 /// Rincian lengkap: docs/FACE_INTERFACE.md.
 
@@ -90,56 +96,16 @@ abstract class FaceRecognition {
   Future<void> close();
 }
 
-/// PLACEHOLDER. Membuka pratinjau kamera, lalu menganggap setiap langkah liveness selesai
-/// setelah jeda singkat dan setiap wajah cocok. Hanya agar alur aplikasi bisa dicoba selama
-/// mesin pengenalan wajah belum ada.
-class PlaceholderFaceRecognition implements FaceRecognition {
-  static const _stepDelay = Duration(milliseconds: 1600);
-
-  CameraController? _controller;
-  int _generation = 0;
-
-  @override
-  CameraController? get controller => _controller;
-
-  @override
-  Future<String?> open() async {
-    try {
-      final cams = await availableCameras();
-      if (cams.isEmpty) return 'Kamera tidak ditemukan pada perangkat ini.';
-      final cam = cams.firstWhere((c) => c.lensDirection == CameraLensDirection.front, orElse: () => cams.first);
-      final old = _controller;
-      _controller = null;
-      await old?.dispose();
-      final c = CameraController(cam, ResolutionPreset.high, enableAudio: false);
-      await c.initialize();
-      _controller = c;
-      return null;
-    } on CameraException catch (e) {
-      if (e.code.startsWith('CameraAccess')) {
-        return 'Izin kamera ditolak. Aktifkan izin kamera untuk Presentia di pengaturan perangkat.';
-      }
-      return 'Kamera tidak dapat dibuka. Tutup aplikasi lain yang memakai kamera lalu coba lagi.';
-    } catch (_) {
-      return 'Kamera tidak dapat dibuka. Coba lagi.';
-    }
-  }
-
-  @override
-  Future<StepResult> waitForStep(FaceStep step, {required void Function(String? hint) onHint, required void Function(bool seen) onFace}) async {
-    final gen = ++_generation;
-    onHint(null);
-    onFace(true);
-    await Future<void>.delayed(_stepDelay);
-    return gen == _generation ? StepResult.done : StepResult.cancelled;
-  }
-
-  @override
-  void cancel() => _generation++;
-
+/// Deteksi liveness nyata (ML Kit) dengan pencocokan wajah PLACEHOLDER.
+///
+/// Gerakan liveness (lihat lurus, kedip, toleh kepala, senyum) dan posisi wajah diperiksa secara
+/// nyata dari aliran kamera, sedangkan perekaman sampel dan pencocokan wajah masih menerima setiap
+/// wajah sampai mesin pencocokan wajah dipasang.
+class PlaceholderFaceRecognition extends LivenessFaceRecognition {
   @override
   Future<FaceSample> capture() async {
-    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await stopStream();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
     return const FaceSample.ok('placeholder');
   }
 
@@ -154,12 +120,4 @@ class PlaceholderFaceRecognition implements FaceRecognition {
 
   @override
   double get threshold => 0.62;
-
-  @override
-  Future<void> close() async {
-    cancel();
-    final c = _controller;
-    _controller = null;
-    await c?.dispose();
-  }
 }

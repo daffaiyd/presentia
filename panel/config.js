@@ -13,7 +13,7 @@ export const firebaseConfig = EMULATOR
       appId: '1:183681052738:web:b8bdc3734bf8483e2c3ddb',
     };
 
-// Ubin peta yang sama dengan aplikasi (lib/widgets/project_map.dart).
-export const CARTO_KEY = 'cb1_4x10_1_82f16f8f8fc1adac18ed0aba';
-export const TILE_URL = `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=${CARTO_KEY}`;
-export const TILE_ATTRIBUTION = '&copy; OpenStreetMap contributors &copy; CARTO';
+// Kunci Google Maps JavaScript API untuk peta & pencarian alamat di panel web.
+// Aktifkan Maps JavaScript API (+ Places API / Geocoding API untuk pencarian alamat) di Google Cloud Console
+// dan batasi kunci berdasarkan HTTP referrer (mis. admin.presentia.my.id/* dan localhost/*).
+export const GOOGLE_MAPS_API_KEY = 'AIzaSyBRC0itp3ZLsHQ477WgZH4a6VMuuwd6NVw';

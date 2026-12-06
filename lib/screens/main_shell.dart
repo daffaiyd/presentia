@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 import '../core/theme.dart';
 import '../data/session.dart';
 import '../models/models.dart';
+import '../services/update_service.dart';
 import '../widgets/common.dart';
+import '../widgets/update_sheet.dart';
 import 'emergency_screen.dart';
 import 'face_scan_screen.dart';
 import 'history_screen.dart';
@@ -68,6 +70,7 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   int _tab = 0; // 0 beranda, 1 riwayat, 2 profil (presensi dimulai dari tombol di Beranda)
+  String? _promptedUpdateVersion;
 
   @override
   void initState() {
@@ -89,6 +92,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final badge = context.select<Session, int>((s) => s.pendingApprovals);
+    final pendingUpdate = context.select<Session, AppUpdate?>((s) => s.shouldPromptUpdate ? s.availableUpdate : null);
+    if (pendingUpdate != null && _promptedUpdateVersion != pendingUpdate.latestVersion) {
+      _promptedUpdateVersion = pendingUpdate.latestVersion;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showUpdateSheet(context, pendingUpdate, onDismissed: () => context.read<Session>().dismissUpdatePopup());
+      });
+    }
     return Scaffold(
       body: IndexedStack(index: _tab, children: [
         HomeScreen(onOpenProfile: () => setState(() => _tab = 2)),
@@ -115,7 +126,7 @@ class _BottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: AppColors.border))),
+      decoration: BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
       height: 62 + MediaQuery.of(context).padding.bottom,
       child: Row(children: [
@@ -148,7 +159,7 @@ class _BottomBar extends StatelessWidget {
                         top: -2,
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(color: AppColors.amber, borderRadius: BorderRadius.circular(9), border: Border.all(color: Colors.white, width: 1.5)),
+                          decoration: BoxDecoration(color: AppColors.amber, borderRadius: BorderRadius.circular(9), border: Border.all(color: AppColors.surface, width: 1.5)),
                           child: Text('$profileBadge', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white)),
                         ),
                       ),

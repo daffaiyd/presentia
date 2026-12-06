@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../core/formatters.dart';
@@ -47,7 +47,7 @@ class _ReviewRequestScreenState extends State<ReviewRequestScreen> {
           content: Text('Pengajuan ${r.employeeName} akan ditolak${r.type == RequestType.darurat ? ' dan kehadiran tidak dicatat' : ''}.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
-            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tolak', style: TextStyle(color: AppColors.red))),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: Text('Tolak', style: TextStyle(color: AppColors.red))),
           ],
         ),
       );
@@ -140,7 +140,7 @@ class _ReviewRequestScreenState extends State<ReviewRequestScreen> {
                       },
                       KV('Diajukan', '${Fmt.dateShort(r.createdAt)}, ${Fmt.timeWib(r.createdAt)}'),
                       const SizedBox(height: 8),
-                      const Divider(height: 1, color: AppColors.divider),
+                      Divider(height: 1, color: AppColors.divider),
                       const SizedBox(height: 10),
                       Text(r.type == RequestType.lembur ? 'Pekerjaan saat lembur' : 'Alasan', style: T.label),
                       const SizedBox(height: 6),
@@ -150,7 +150,7 @@ class _ReviewRequestScreenState extends State<ReviewRequestScreen> {
                         GestureDetector(
                           onTap: () => showRequestPhoto(context, r),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            const Icon(Icons.attach_file_rounded, size: 15, color: AppColors.primary),
+                            Icon(Icons.attach_file_rounded, size: 15, color: AppColors.primary),
                             const SizedBox(width: 4),
                             Text(r.photoName ?? 'Foto pendukung', style: T.small.copyWith(color: AppColors.primary, fontWeight: FontWeight.w600)),
                           ]),
@@ -160,10 +160,10 @@ class _ReviewRequestScreenState extends State<ReviewRequestScreen> {
                   ),
                   const SizedBox(height: 12),
                   if (!decided) ...[
-                    const Text('Catatan untuk karyawan', style: T.label),
+                    Text('Catatan untuk karyawan', style: T.label),
                     const SizedBox(height: 6),
                     TextField(controller: _note, minLines: 2, maxLines: 4, maxLength: 300, textCapitalization: TextCapitalization.sentences, style: T.body, decoration: fieldDecoration()),
-                    const Text('Opsional.', style: T.tiny),
+                    Text('Opsional.', style: T.tiny),
                     const SizedBox(height: 10),
                     InfoBanner(switch (r.type) {
                       RequestType.darurat => 'Jika disetujui, $kindLabel dicatat sesuai waktu pengajuan: ${Fmt.timeWib(when)}.',

@@ -125,7 +125,6 @@ export function openDetail(id) {
     ['Hari kerja', days || '—'],
     ['Mandor', e.isMandor ? 'Ya · mencatat kru harian di aplikasi (catatan pribadi mandor)' : 'Tidak'],
     ['Akun aplikasi', e.uid ? `${e.linkedEmail || 'Tertaut'} · sejak ${fmtDate(toDate(e.linkedAt))}` : inv ? `Kode ${formatCode(inv.id)} berlaku s.d. ${fmtDateTime(toDate(inv.expiresAt))}` : 'Belum tertaut'],
-    ['Perangkat', e.deviceId ? `Terikat sejak ${fmtDate(toDate(e.deviceBoundAt))}` : 'Belum terikat'],
     ['Wajah', e.faceRegistered ? `Terdaftar ${fmtDate(toDate(e.faceRegisteredAt))}` : 'Belum terdaftar'],
     ['Status', e.status === 'aktif' ? 'Aktif' : 'Nonaktif'],
   ];
@@ -136,7 +135,6 @@ export function openDetail(id) {
     actions.push(['invite', inv ? 'Kode undangan' : 'Buat kode undangan', inv ? 'Tampilkan atau kirim ulang kode yang masih berlaku.' : 'Karyawan memasukkan kode ini di aplikasi untuk menautkan akunnya.', inv ? 'Tampilkan' : 'Buat kode', 'primary']);
   }
   if (e.uid) {
-    actions.push(['device', 'Reset perangkat', 'HP hilang, rusak atau ganti HP. HP berikutnya yang dipakai akan diikat.', 'Reset', '', !e.deviceId]);
     actions.push(['face', 'Reset wajah', 'Wajah direkam ulang saat karyawan membuka aplikasi. Wajib setelah instal ulang atau ganti HP.', 'Reset', '', !e.faceRegistered]);
     actions.push(['unlink', 'Lepas akun', 'Memutus akun dari data karyawan ini (mis. salah orang atau berhenti). Riwayat presensi tetap tersimpan.', 'Lepas', 'danger']);
   }
@@ -161,12 +159,10 @@ export function openDetail(id) {
         const act = b.dataset.act;
         if (act === 'edit') { close(); return openForm(e); }
         if (act === 'invite') { close(); return inv ? showInvite(e, inv) : createInvite(e); }
-        if (act === 'device') return run(close, b, 'Reset perangkat?', `HP ${esc(e.name)} saat ini tidak bisa dipakai presensi lagi. HP berikutnya yang membuka aplikasi akan diikat. Bila HP baru, lakukan juga <b>Reset wajah</b>.`, 'Reset perangkat',
-          () => updateDoc(doc(db, path(e.id)), { deviceId: null, deviceBoundAt: null, updatedAt: serverTimestamp() }), 'Perangkat direset.');
         if (act === 'face') return run(close, b, 'Reset wajah?', `${esc(e.name)} akan merekam wajah lagi saat membuka aplikasi.`, 'Reset wajah',
           () => updateDoc(doc(db, path(e.id)), { faceRegistered: false, faceRegisteredAt: null, updatedAt: serverTimestamp() }), 'Wajah direset.');
-        if (act === 'unlink') return run(close, b, 'Lepas akun?', `Akun ${esc(e.linkedEmail || '')} tidak lagi terhubung ke data ${esc(e.name)}. Perangkat dan wajah ikut direset. Riwayat presensi tetap tersimpan, dan Anda bisa membuat kode undangan baru.`, 'Lepas akun',
-          () => updateDoc(doc(db, path(e.id)), { uid: null, linkedVia: null, linkedEmail: null, linkedAt: null, deviceId: null, deviceBoundAt: null, faceRegistered: false, faceRegisteredAt: null, updatedAt: serverTimestamp() }), 'Akun dilepas.', true);
+        if (act === 'unlink') return run(close, b, 'Lepas akun?', `Akun ${esc(e.linkedEmail || '')} tidak lagi terhubung ke data ${esc(e.name)}. Data wajah ikut direset. Riwayat presensi tetap tersimpan, dan Anda bisa membuat kode undangan baru.`, 'Lepas akun',
+          () => updateDoc(doc(db, path(e.id)), { uid: null, linkedVia: null, linkedEmail: null, linkedAt: null, faceRegistered: false, faceRegisteredAt: null, updatedAt: serverTimestamp() }), 'Akun dilepas.', true);
         if (act === 'status') {
           const off = e.status === 'aktif';
           return run(close, b, off ? 'Nonaktifkan karyawan?' : 'Aktifkan kembali?', off ? `${esc(e.name)} tidak bisa presensi atau mengajukan izin sampai diaktifkan lagi.${team.length ? ` Atasan ${team.length} bawahannya perlu diganti.` : ''}` : `${esc(e.name)} bisa presensi lagi.`, off ? 'Nonaktifkan' : 'Aktifkan',
@@ -357,7 +353,7 @@ export function openForm(e) {
             } else {
               const ref = doc(collection(db, `companies/${store.cid}/employees`));
               await setDoc(ref, {
-                ...data, status: 'aktif', uid: null, linkedEmail: null, linkedAt: null, linkedVia: null, deviceId: null, deviceBoundAt: null,
+                ...data, status: 'aktif', uid: null, linkedEmail: null, linkedAt: null, linkedVia: null,
                 faceRegistered: false, faceRegisteredAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
               });
               toast(`${data.name} ditambahkan.`);

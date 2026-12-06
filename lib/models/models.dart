@@ -153,7 +153,6 @@ class Employee {
   final List<int> workDays;
   final String status;
   final String? uid;
-  final String? deviceId;
   final bool faceRegistered;
 
   /// Mandor yang mengelola kru harian (tukang, kenek, laden). Diatur admin di panel.
@@ -176,7 +175,6 @@ class Employee {
     required this.workDays,
     required this.status,
     this.uid,
-    this.deviceId,
     this.faceRegistered = false,
     this.isMandor = false,
   });
@@ -204,7 +202,6 @@ class Employee {
       workDays: (m['workDays'] as List? ?? const [1, 2, 3, 4, 5, 6]).map((e) => toInt(e)).toList(),
       status: (m['status'] ?? 'aktif').toString(),
       uid: toStr(m['uid']),
-      deviceId: toStr(m['deviceId']),
       faceRegistered: m['faceRegistered'] == true,
       isMandor: m['isMandor'] == true,
     );
@@ -225,7 +222,6 @@ class Employee {
         'workDays': workDays,
         'status': status,
         'uid': uid,
-        'deviceId': deviceId,
         'faceRegistered': faceRegistered,
         'isMandor': isMandor,
       };

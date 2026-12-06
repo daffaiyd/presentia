@@ -16,20 +16,20 @@ Future<DateTime?> pickMonth(BuildContext context, DateTime current) {
   final months = [for (var i = 0; i < 12; i++) DateTime(now.year, now.month - i)];
   return showModalBottomSheet<DateTime>(
     context: context,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
     builder: (c) => SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.6),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(padding: EdgeInsets.fromLTRB(20, 18, 20, 8), child: Align(alignment: Alignment.centerLeft, child: Text('Pilih bulan', style: T.h3))),
+          Padding(padding: EdgeInsets.fromLTRB(20, 18, 20, 8), child: Align(alignment: Alignment.centerLeft, child: Text('Pilih bulan', style: T.h3))),
           Flexible(
             child: ListView(shrinkWrap: true, children: [
               for (final m in months)
                 ListTile(
                   title: Text(Fmt.monthYear(m), style: T.title),
-                  trailing: (m.year == current.year && m.month == current.month) ? const Icon(Icons.check_rounded, color: AppColors.primary) : null,
+                  trailing: (m.year == current.year && m.month == current.month) ? Icon(Icons.check_rounded, color: AppColors.primary) : null,
                   onTap: () => Navigator.pop(c, m),
                 ),
             ]),
@@ -54,11 +54,11 @@ class MonthButton extends StatelessWidget {
         },
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.border)),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.border)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Text(Fmt.monthYear(month), style: T.label),
             const SizedBox(width: 4),
-            const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: AppColors.textMuted),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: AppColors.textMuted),
           ]),
         ),
       );
@@ -98,6 +98,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final s = context.watch<Session>();
     // Sesi sudah dikosongkan (keluar / tahap berubah); layar ini sedang dilepas.
     if (s.repo == null || s.person == null) return const SizedBox.shrink();
@@ -119,14 +120,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
           return ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 20), children: [
             Row(children: [
-              const Expanded(child: Text('Riwayat', style: T.h1)),
+              Expanded(child: Text('Riwayat', style: T.h1)),
               MonthButton(month: _month, onChanged: (m) => setState(() => _month = m)),
             ]),
             const SizedBox(height: 14),
             AppCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  const Expanded(child: Text('Grafik Kehadiran', style: T.title)),
+                  Expanded(child: Text('Grafik Kehadiran', style: T.title)),
                   Text('${shifts.length} hari hadir', style: T.small),
                 ]),
                 const SizedBox(height: 2),
@@ -136,7 +137,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ]),
             ),
             const SizedBox(height: 16),
-            const Text('Ringkasan bulan ini', style: T.title),
+            Text('Ringkasan bulan ini', style: T.title),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(
@@ -199,16 +200,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 onTap: () => _open(const OfflineListScreen()),
                 padding: const EdgeInsets.all(12),
                 child: Row(children: [
-                  const IconBox(Icons.cloud_off_rounded, size: 34, bg: Colors.white),
+                  IconBox(Icons.cloud_off_rounded, size: 34, bg: AppColors.surface),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('Presensi Offline', style: T.label),
+                      Text('Presensi Offline', style: T.label),
                       const SizedBox(height: 2),
                       Text(s.pending.isEmpty ? 'Semua catatan sudah tersinkron' : '${s.pending.length} catatan belum tersinkron', style: T.small),
                     ]),
                   ),
-                  const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+                  Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
                 ]),
               ),
             ],

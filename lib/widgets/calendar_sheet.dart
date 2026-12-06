@@ -8,7 +8,7 @@ Future<DateTime?> showCalendarSheet(BuildContext context, {required DateTime ini
   return showModalBottomSheet<DateTime>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     barrierColor: const Color(0x8C0B1715),
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
     builder: (_) => _CalendarSheet(initial: initial, first: first, last: last),
@@ -59,7 +59,7 @@ class _CalendarSheetState extends State<_CalendarSheet> {
           Container(width: 36, height: 4, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2))),
           const SizedBox(height: 12),
           Row(children: [
-            const Expanded(child: Text('Pilih tanggal', style: T.h3)),
+            Expanded(child: Text('Pilih tanggal', style: T.h3)),
             IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, size: 20)),
           ]),
           Row(children: [
@@ -107,7 +107,7 @@ class _CalendarSheetState extends State<_CalendarSheet> {
           height: 34,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? AppColors.primary : Colors.transparent,
+            color: selected ? AppColors.primarySolid : Colors.transparent,
             shape: BoxShape.circle,
             border: isToday && !selected ? Border.all(color: AppColors.primaryLine) : null,
           ),

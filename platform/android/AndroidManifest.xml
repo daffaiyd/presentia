@@ -33,6 +33,9 @@
             </intent-filter>
         </activity>
         <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${GOOGLE_MAPS_API_KEY}" />
+        <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
     </application>
@@ -44,6 +47,11 @@
         </intent>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <!-- Membuka rute Google Maps ke lokasi kerja (url_launcher) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 </manifest>

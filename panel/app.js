@@ -4,7 +4,10 @@ import {
   onSnapshot, serverTimestamp,
 } from './lib/firebase.js';
 import { $, esc, initials, toast } from './lib/ui.js';
+import { initTheme, renderThemeSwitch, bindThemeSwitch } from './lib/theme.js';
 import { EMULATOR } from './config.js';
+
+initTheme();
 import { renderAuth } from './views/auth.js';
 import { renderOnboarding, openCompanyPicker } from './views/onboarding.js';
 import { renderVerify, needsVerification } from './views/verify.js';
@@ -125,6 +128,7 @@ function renderShell() {
           ${Object.keys(ROUTES).map((r) => `<a href="#/${r}" data-route="${r}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[r]}</svg>${LABELS[r]}<span class="count" data-count="${r}" hidden></span></a>`).join('')}
         </nav>
         <div class="grow"></div>
+        ${renderThemeSwitch('sideTheme')}
         <div class="me">
           <div class="avatar">${esc(initials(store.profile?.name || store.user.email))}</div>
           <div class="who"><div><b>${esc(store.profile?.name || '')}</b></div><div class="tiny muted">${esc(store.user.email || '')}</div></div>
@@ -133,6 +137,7 @@ function renderShell() {
       </aside>
       <main class="page" id="page"></main>
     </div>`;
+  bindThemeSwitch($('#sideTheme'));
   $('#companySwitch').onclick = () => openCompanyPicker();
   $('#logoutBtn').onclick = () => logout();
   renderShellHeader();

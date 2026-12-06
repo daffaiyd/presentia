@@ -35,7 +35,7 @@ class _RequestStatusScreenState extends State<RequestStatusScreen> {
         content: Text('${r.title} ini tidak akan ditinjau lagi.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Tidak')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Batalkan', style: TextStyle(color: AppColors.red))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text('Batalkan', style: TextStyle(color: AppColors.red))),
         ],
       ),
     );
@@ -100,7 +100,7 @@ class _RequestStatusScreenState extends State<RequestStatusScreen> {
                     child: Container(
                       width: 46,
                       height: 46,
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14)),
                       child: Icon(icon, color: negative ? AppColors.red : AppColors.primary, size: 26),
                     ),
                   ),
@@ -115,7 +115,7 @@ class _RequestStatusScreenState extends State<RequestStatusScreen> {
                 child: Column(children: [
                   Row(children: [Expanded(child: Text(r.title, style: T.title)), Pill.status(r.status.label)]),
                   const SizedBox(height: 8),
-                  const Divider(height: 1, color: AppColors.divider),
+                  Divider(height: 1, color: AppColors.divider),
                   const SizedBox(height: 6),
                   KV('Karyawan', r.employeeName),
                   ...switch (r.type) {
@@ -137,10 +137,10 @@ class _RequestStatusScreenState extends State<RequestStatusScreen> {
                       ],
                   },
                   const SizedBox(height: 8),
-                  const Divider(height: 1, color: AppColors.divider),
+                  Divider(height: 1, color: AppColors.divider),
                   const SizedBox(height: 10),
                   Row(children: [
-                    const Icon(Icons.person_outline_rounded, size: 16, color: AppColors.primary),
+                    Icon(Icons.person_outline_rounded, size: 16, color: AppColors.primary),
                     const SizedBox(width: 8),
                     Expanded(child: Text('Ditinjau oleh ${r.approverName == null ? 'admin perusahaan' : '${r.approverName} · Atasan'}', style: T.small.copyWith(color: AppColors.text))),
                   ]),
@@ -150,7 +150,7 @@ class _RequestStatusScreenState extends State<RequestStatusScreen> {
                 const SizedBox(height: 12),
                 AppCard(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Catatan peninjau', style: T.label),
+                    Text('Catatan peninjau', style: T.label),
                     const SizedBox(height: 6),
                     Text(r.reviewNote!, style: T.body),
                   ]),
@@ -167,7 +167,7 @@ class _RequestStatusScreenState extends State<RequestStatusScreen> {
                 Center(
                   child: TextButton(
                     onPressed: _cancelling ? null : () => _cancel(r),
-                    child: Text(_cancelling ? 'Membatalkan…' : 'Batalkan pengajuan', style: const TextStyle(color: AppColors.red, fontWeight: FontWeight.w600)),
+                    child: Text(_cancelling ? 'Membatalkan…' : 'Batalkan pengajuan', style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w600)),
                   ),
                 ),
               ],

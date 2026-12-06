@@ -41,7 +41,7 @@ A person can be an admin of **several companies**, but an employee of **one comp
 2. The admin creates an **employee record** and an **invite code** for it, then sends the code to the
    employee directly (for example over WhatsApp).
 3. The employee signs in to the app, enters the code, and their account is linked to that record
-   immediately. Linking binds the current phone to the employment (**device binding**).
+   immediately.
 4. Face registration then runs automatically, if this phone has no face data for the account yet.
 
 Admins are added the same way: the owner creates an **admin invite**, and the new admin redeems it in the
@@ -171,13 +171,11 @@ keeps their attendance on a paper list. Kru Saya puts that list in the mandor's 
   another contractor.
 - Works offline: writes go to Firestore's local cache and sync when there is a connection.
 
-## Device binding and face data
+## Face data
 
-- Linking an employment binds the phone (`deviceId`). Check-ins from another phone are refused by the
-  rules. The app has no unbind; an admin resets the device in the web panel.
 - Face vectors stay on the phone (encrypted secure storage), keyed by the account. The employee record
-  only says whether a face is registered. If an admin resets the face, the employee records it again on
-  their next sign-in.
+  only says whether a face is registered. If an employee changes phones or an admin resets the face, the
+  employee records it again on their next sign-in.
 
 ## Web panel (`panel/`, Firebase Hosting)
 

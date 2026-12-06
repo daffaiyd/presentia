@@ -1,7 +1,8 @@
 // Proyek & kantor: daftar, tambah/ubah dengan peta (titik + radius), penugasan karyawan.
 import { db, doc, setDoc, updateDoc, collection, writeBatch, serverTimestamp, errorText } from '../lib/firebase.js';
 import { $, esc, toast, openDialog, confirmDialog, showError, busy, fmtDate, parseKey } from '../lib/ui.js';
-import { TILE_URL, TILE_ATTRIBUTION } from '../config.js';
+import { loadGoogleMaps, showMapError, searchPlaces, createPlaceSession, mapThemeStyles } from '../lib/maps.js';
+import { onThemeChange } from '../lib/theme.js';
 import { store } from '../app.js';
 
 let root;
@@ -79,8 +80,14 @@ export function openProjectForm(p) {
           <div class="field"><label for="pClient">Pemilik proyek</label><input id="pClient" value="${esc(v.clientName)}"><div class="help">Pemberi tugas / owner, mis. instansi atau developer.</div></div>
           <div class="field"><label for="pAddr">Alamat</label><input id="pAddr" value="${esc(v.address)}"></div>
           <div class="field full"><label for="pSearch">Cari lokasi di peta</label>
-            <div style="display:flex;gap:8px"><input id="pSearch" autocomplete="off" style="flex:1"><button type="button" class="btn" id="pFind">Cari</button><button type="button" class="btn" id="pHere">Lokasi saya</button></div>
-            <div id="pResults" class="check-list" hidden></div></div>
+            <div class="search-row">
+              <div class="search-anchor">
+                <input id="pSearch" autocomplete="off">
+                <div id="pResults" class="suggest-list" role="listbox" hidden></div>
+              </div>
+              <button type="button" class="btn" id="pFind">Cari</button>
+              <button type="button" class="btn" id="pHere">Lokasi saya</button>
+            </div></div>
           <div class="field full">
             <div class="map" id="pMap"></div>
             <div class="help" id="pCoord">${center ? '' : 'Klik peta untuk menentukan titik pusat lokasi.'}</div></div>
@@ -103,49 +110,195 @@ export function openProjectForm(p) {
     onMount(el, close) {
       const err = el.querySelector('[data-err]');
       const radiusInput = el.querySelector('#pRadius');
-      const map = L.map(el.querySelector('#pMap'), { zoomControl: true }).setView(center || defaultCenter(), center ? 17 : 12);
-      L.tileLayer(TILE_URL, { maxZoom: 20, attribution: TILE_ATTRIBUTION }).addTo(map);
-      let marker = null, circle = null;
+      const mapEl = el.querySelector('#pMap');
+      let gmaps = null;
+      let map = null, marker = null, circle = null;
       const draw = () => {
         if (!center) return;
         const r = Number(radiusInput.value);
-        if (!marker) {
-          marker = L.marker(center, { draggable: true }).addTo(map);
-          marker.on('dragend', () => { const ll = marker.getLatLng(); center = [ll.lat, ll.lng]; draw(); });
-          circle = L.circle(center, { radius: r, color: '#0E6B63', weight: 1.6, fillColor: '#0E6B63', fillOpacity: 0.15 }).addTo(map);
+        const pos = { lat: center[0], lng: center[1] };
+        if (map && gmaps) {
+          if (!marker) {
+            marker = new gmaps.Marker({ position: pos, map, draggable: true });
+            marker.addListener('dragend', () => {
+              const ll = marker.getPosition();
+              center = [ll.lat(), ll.lng()];
+              draw();
+            });
+            circle = new gmaps.Circle({
+              map,
+              center: pos,
+              radius: r,
+              strokeColor: '#0E6B63',
+              strokeOpacity: 0.75,
+              strokeWeight: 1.6,
+              fillColor: '#0E6B63',
+              fillOpacity: 0.15,
+              clickable: false,
+            });
+          }
+          marker.setPosition(pos);
+          circle.setCenter(pos);
+          circle.setRadius(r);
         }
-        marker.setLatLng(center);
-        circle.setLatLng(center).setRadius(r);
         el.querySelector('#pCoord').textContent = `Titik pusat: ${center[0].toFixed(6)}, ${center[1].toFixed(6)} · geser penanda atau klik peta untuk memindahkan.`;
       };
-      const setCenter = (lat, lng, zoom) => { center = [lat, lng]; draw(); map.setView(center, zoom || Math.max(map.getZoom(), 17)); };
-      map.on('click', (e) => setCenter(e.latlng.lat, e.latlng.lng, map.getZoom()));
-      setTimeout(() => { map.invalidateSize(); draw(); if (center) map.fitBounds(circle.getBounds(), { padding: [24, 24] }); }, 50);
+      const setCenter = (lat, lng, zoom) => {
+        center = [lat, lng];
+        draw();
+        if (map) {
+          map.panTo({ lat, lng });
+          map.setZoom(zoom || Math.max(map.getZoom() || 17, 17));
+        }
+      };
+      loadGoogleMaps().then((gm) => {
+        if (!el.isConnected) return;
+        gmaps = gm;
+        const init = center || defaultCenter();
+        map = new gmaps.Map(mapEl, {
+          center: { lat: init[0], lng: init[1] },
+          zoom: center ? 17 : 12,
+          styles: mapThemeStyles(),
+          mapTypeControl: false,
+          streetViewControl: false,
+          fullscreenControl: false,
+        });
+        const unsubTheme = onThemeChange((dark) => {
+          if (!el.isConnected) return unsubTheme();
+          map.setOptions({ styles: mapThemeStyles(dark) });
+        });
+        map.addListener('click', (e) => setCenter(e.latLng.lat(), e.latLng.lng(), map.getZoom()));
+        draw();
+        if (center && circle) map.fitBounds(circle.getBounds(), 24);
+      }).catch((e) => showMapError(mapEl, e.message));
       radiusInput.oninput = () => { el.querySelector('#pRadiusVal').textContent = `${radiusInput.value} m`; draw(); };
 
-      // Pencarian alamat lewat Nominatim (OpenStreetMap).
+      // Saran otomatis saat mengetik (Places Autocomplete) & pencarian manual (tombol Cari / Enter).
+      const searchInput = el.querySelector('#pSearch');
       const results = el.querySelector('#pResults');
-      const find = async () => {
-        const q = el.querySelector('#pSearch').value.trim();
-        if (!q) return;
-        results.hidden = false;
-        results.innerHTML = '<div class="small muted" style="padding:6px 8px">Mencari…</div>';
+      const placeSession = createPlaceSession();
+      let items = [];
+      let activeIdx = -1;
+      let debounceId = null;
+      let reqSeq = 0;
+
+      const hideResults = () => {
+        results.hidden = true;
+        items = [];
+        activeIdx = -1;
+      };
+
+      const highlight = (idx) => {
+        activeIdx = idx;
+        results.querySelectorAll('.suggest-item').forEach((btn, i) => {
+          const on = i === activeIdx;
+          btn.classList.toggle('active', on);
+          if (on) btn.scrollIntoView({ block: 'nearest' });
+        });
+      };
+
+      const pinSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+
+      const pickItem = async (item) => {
+        if (!item) return;
+        clearTimeout(debounceId);
+        const seq = ++reqSeq;
+        results.innerHTML = '<div class="suggest-status">Memuat lokasi…</div>';
         try {
-          const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=id&accept-language=id&q=${encodeURIComponent(q)}`);
-          const list = await r.json();
-          results.innerHTML = list.length ? list.map((x, i) => `<label data-i="${i}" style="display:block">${esc(x.display_name)}</label>`).join('') : '<div class="small muted" style="padding:6px 8px">Tidak ditemukan. Coba kata kunci lain atau klik langsung di peta.</div>';
-          results.querySelectorAll('[data-i]').forEach((row) => {
-            row.onclick = () => {
-              const x = list[Number(row.dataset.i)];
-              setCenter(Number(x.lat), Number(x.lon), 17);
-              if (!el.querySelector('#pAddr').value.trim()) el.querySelector('#pAddr').value = x.display_name;
-              results.hidden = true;
-            };
-          });
-        } catch { results.innerHTML = '<div class="small muted" style="padding:6px 8px">Pencarian gagal. Periksa koneksi internet.</div>'; }
+          const resolved = item.prediction ? await placeSession.resolve(item) : item;
+          if (!el.isConnected || seq !== reqSeq) return;
+          setCenter(Number(resolved.lat), Number(resolved.lng), 17);
+          searchInput.value = resolved.name || item.main || searchInput.value;
+          if (!el.querySelector('#pAddr').value.trim()) el.querySelector('#pAddr').value = resolved.address || '';
+          hideResults();
+        } catch (ex) {
+          if (!el.isConnected || seq !== reqSeq) return;
+          results.innerHTML = `<div class="suggest-status">${esc(ex.message || 'Gagal mengambil detail lokasi.')}</div>`;
+        }
+      };
+
+      const renderList = (list, emptyText) => {
+        items = list;
+        activeIdx = -1;
+        if (!list.length) {
+          if (!emptyText) return hideResults();
+          results.hidden = false;
+          results.innerHTML = `<div class="suggest-status">${esc(emptyText)}</div>`;
+          return;
+        }
+        results.hidden = false;
+        results.innerHTML = list.map((x, i) => `
+          <button type="button" class="suggest-item" role="option" data-i="${i}">
+            <span class="suggest-pin" aria-hidden="true">${pinSvg}</span>
+            <span class="suggest-txt">
+              <b>${esc(x.main)}</b>
+              ${x.secondary ? `<span>${esc(x.secondary)}</span>` : ''}
+            </span>
+          </button>`).join('');
+        results.querySelectorAll('.suggest-item').forEach((btn) => {
+          btn.onclick = () => pickItem(items[Number(btn.dataset.i)]);
+        });
+      };
+
+      const suggest = async (q) => {
+        const seq = ++reqSeq;
+        try {
+          const list = await placeSession.suggest(q);
+          if (!el.isConnected || seq !== reqSeq) return;
+          renderList(list, '');
+        } catch {
+          // Diamkan galat ringan saat mengetik; pengguna tetap bisa klik Cari atau klik peta.
+        }
+      };
+
+      const find = async () => {
+        clearTimeout(debounceId);
+        const q = searchInput.value.trim();
+        if (!q) return;
+        const seq = ++reqSeq;
+        results.hidden = false;
+        results.innerHTML = '<div class="suggest-status">Mencari…</div>';
+        try {
+          if (!map) await loadGoogleMaps();
+          const list = await searchPlaces(map, q);
+          if (!el.isConnected || seq !== reqSeq) return;
+          renderList(list, 'Tidak ditemukan. Coba kata kunci lain atau klik langsung di peta.');
+        } catch (ex) {
+          if (!el.isConnected || seq !== reqSeq) return;
+          results.innerHTML = `<div class="suggest-status">${esc(ex.message || 'Pencarian gagal. Periksa koneksi internet.')}</div>`;
+        }
+      };
+
+      searchInput.oninput = () => {
+        clearTimeout(debounceId);
+        const q = searchInput.value.trim();
+        if (q.length < 2) {
+          reqSeq++;
+          return hideResults();
+        }
+        debounceId = setTimeout(() => suggest(q), 280);
       };
       el.querySelector('#pFind').onclick = find;
-      el.querySelector('#pSearch').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } };
+      searchInput.onkeydown = (e) => {
+        if (e.key === 'ArrowDown' && items.length) {
+          e.preventDefault();
+          highlight((activeIdx + 1) % items.length);
+        } else if (e.key === 'ArrowUp' && items.length) {
+          e.preventDefault();
+          highlight(activeIdx <= 0 ? items.length - 1 : activeIdx - 1);
+        } else if (e.key === 'Escape') {
+          if (!results.hidden) { e.stopPropagation(); hideResults(); }
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          if (activeIdx >= 0 && items[activeIdx]) pickItem(items[activeIdx]);
+          else find();
+        }
+      };
+      el.addEventListener('click', (e) => {
+        if (!results.hidden && !e.target.closest('#pResults') && e.target !== searchInput && e.target.id !== 'pFind') {
+          hideResults();
+        }
+      });
       el.querySelector('#pHere').onclick = () => {
         if (!navigator.geolocation) return toast('Browser tidak mendukung lokasi.', 'err');
         navigator.geolocation.getCurrentPosition(

@@ -13,14 +13,13 @@ const CID = 'cipta';
 const ANDI = 'emp-andi';   // pekerja, atasannya Budi
 const BUDI = 'emp-budi';   // atasan
 const CITRA = 'emp-citra'; // belum punya akun
-const DEV = 'android-andi-phone';
 
 const now = () => Timestamp.now();
 const inDays = (d) => Timestamp.fromMillis(Date.now() + d * 86400000);
 const employeeBase = (over = {}) => ({
   employeeNo: 'K-001', name: 'Andi Pratama', phone: '', email: '', position: 'Pelaksana',
   supervisorId: null, projectIds: ['p1'], policy: 'onsite', scheduleStart: '07:30', scheduleEnd: '17:00',
-  workDays: [1, 2, 3, 4, 5, 6], status: 'aktif', uid: null, deviceId: null, faceRegistered: false,
+  workDays: [1, 2, 3, 4, 5, 6], status: 'aktif', uid: null, faceRegistered: false,
   createdAt: now(), ...over,
 });
 const db = (uid) => (uid ? env.authenticatedContext(uid, { email_verified: true }).firestore() : env.unauthenticatedContext().firestore());
@@ -35,7 +34,7 @@ before(async () => {
 });
 after(async () => env && env.cleanup());
 
-// Dunia awal: PT Cipta dengan owner, satu proyek, Andi (tertaut + perangkat), Budi (atasan, tertaut), Citra (belum tertaut).
+// Dunia awal: PT Cipta dengan owner, satu proyek, Andi (tertaut), Budi (atasan, tertaut), Citra (belum tertaut).
 beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
@@ -43,8 +42,8 @@ beforeEach(async () => {
     await setDoc(doc(f, 'companies', CID), { name: 'PT Cipta', createdBy: 'owner', overtimeThreshold: 30 });
     await setDoc(doc(f, `companies/${CID}/admins/owner`), { uid: 'owner', role: 'owner', name: 'Owner' });
     await setDoc(doc(f, `companies/${CID}/projects/p1`), { name: 'Proyek 1', type: 'proyek', status: 'aktif', lat: -6.2, lng: 106.8, radius: 100 });
-    await setDoc(doc(f, `companies/${CID}/employees/${ANDI}`), employeeBase({ supervisorId: BUDI, uid: 'andi', deviceId: DEV, faceRegistered: true }));
-    await setDoc(doc(f, `companies/${CID}/employees/${BUDI}`), employeeBase({ name: 'Budi', position: 'Site Manager', uid: 'budi', deviceId: 'dev-budi' }));
+    await setDoc(doc(f, `companies/${CID}/employees/${ANDI}`), employeeBase({ supervisorId: BUDI, uid: 'andi', faceRegistered: true }));
+    await setDoc(doc(f, `companies/${CID}/employees/${BUDI}`), employeeBase({ name: 'Budi', position: 'Site Manager', uid: 'budi' }));
     await setDoc(doc(f, `companies/${CID}/employees/${CITRA}`), employeeBase({ name: 'Citra' }));
     await setDoc(doc(f, 'users/andi'), { name: 'Andi', email: 'andi@x.id', employment: { companyId: CID, employeeId: ANDI, companyName: 'PT Cipta' } });
     await setDoc(doc(f, 'users/budi'), { name: 'Budi', email: 'budi@x.id', employment: { companyId: CID, employeeId: BUDI, companyName: 'PT Cipta' } });
@@ -56,7 +55,7 @@ beforeEach(async () => {
 const event = (over = {}) => ({
   employeeId: ANDI, uid: 'andi', date: '2026-11-05', month: '2026-11', kind: 'masuk', projectId: 'p1', projectName: 'Proyek 1',
   time: now(), serverTime: serverTimestamp(), lat: -6.2, lng: 106.8, accuracy: 8, distance: 12, inRadius: true,
-  source: 'normal', deviceId: DEV, requestId: null, lateMinutes: 0, ...over,
+  source: 'normal', deviceId: '', requestId: null, lateMinutes: 0, ...over,
 });
 const request = (over = {}) => ({
   type: 'izin', category: 'keluarga', employeeId: ANDI, uid: 'andi', employeeName: 'Andi', employeeNo: 'K-001', position: 'Pelaksana',
@@ -148,7 +147,7 @@ function redeemBatch(f, uid, code, eid = CITRA) {
   const b = writeBatch(f);
   b.update(doc(f, `invites/${code}`), { usedBy: uid, usedAt: serverTimestamp() });
   b.update(doc(f, `companies/${CID}/employees/${eid}`), {
-    uid, linkedEmail: `${uid}@x.id`, linkedAt: serverTimestamp(), linkedVia: code, deviceId: 'dev-' + uid, deviceBoundAt: serverTimestamp(),
+    uid, linkedEmail: `${uid}@x.id`, linkedAt: serverTimestamp(), linkedVia: code,
   });
   b.update(doc(f, `users/${uid}`), { employment: { companyId: CID, employeeId: eid, companyName: 'PT Cipta' } });
   b.set(doc(f, `users/${uid}/employments/${CID}_${eid}`), {
@@ -166,12 +165,12 @@ test('invites: only admins create; anyone signed in can fetch by exact code; emp
   await assertSucceeds(getDocs(query(collection(db('owner'), 'invites'), where('companyId', '==', CID))));
 });
 
-test('redeeming an invite links the account, binds the device and records history', async () => {
+test('redeeming an invite links the account and records history', async () => {
   await makeInvite('ABCD2345');
   await assertSucceeds(redeemBatch(db('citra'), 'citra', 'ABCD2345'));
   // kode sekali pakai
   await env.withSecurityRulesDisabled(async (ctx) => {
-    await updateDoc(doc(ctx.firestore(), `companies/${CID}/employees/${CITRA}`), { uid: null, linkedVia: null, deviceId: null });
+    await updateDoc(doc(ctx.firestore(), `companies/${CID}/employees/${CITRA}`), { uid: null, linkedVia: null });
   });
   await assertFails(redeemBatch(db('eve'), 'eve', 'ABCD2345'));
 });
@@ -195,17 +194,16 @@ test('a person with an active employment cannot link a second company record', a
   await assertFails(redeemBatch(db('andi'), 'andi', 'ABCD2345'));
 });
 
-test('device binding: set once by the employee, reset only by an admin', async () => {
+test('face registration: employee marks registered once; only admin resets face or unlinks', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
-    await updateDoc(doc(ctx.firestore(), `companies/${CID}/employees/${ANDI}`), { deviceId: null });
+    await updateDoc(doc(ctx.firestore(), `companies/${CID}/employees/${ANDI}`), { faceRegistered: false });
   });
   const ref = doc(db('andi'), `companies/${CID}/employees/${ANDI}`);
-  await assertSucceeds(updateDoc(ref, { deviceId: 'phone-1', deviceBoundAt: serverTimestamp() }));
-  await assertFails(updateDoc(ref, { deviceId: 'phone-2' }));
+  await assertSucceeds(updateDoc(ref, { faceRegistered: true, faceRegisteredAt: serverTimestamp() }));
   await assertFails(updateDoc(ref, { supervisorId: null }));
   await assertFails(updateDoc(ref, { faceRegistered: false }));
-  await assertSucceeds(updateDoc(doc(db('owner'), `companies/${CID}/employees/${ANDI}`), { deviceId: null }));
-  await assertFails(updateDoc(doc(db('owner'), `companies/${CID}/employees/${ANDI}`), { deviceId: 'admin-chosen' }));
+  await assertSucceeds(updateDoc(doc(db('owner'), `companies/${CID}/employees/${ANDI}`), { faceRegistered: false }));
+  await assertFails(updateDoc(doc(db('owner'), `companies/${CID}/employees/${ANDI}`), { faceRegistered: true }));
   await assertFails(updateDoc(doc(db('owner'), `companies/${CID}/employees/${ANDI}`), { uid: 'eve' }));
 });
 
@@ -219,10 +217,10 @@ test('employees read their own record; supervisors read their team; others nothi
 
 // ------------------------------------------------------------------ presensi
 
-test('attendance: employee records from the bound phone at an assigned project', async () => {
+test('attendance: employee records from any device at an assigned project', async () => {
   const f = db('andi');
   await assertSucceeds(setDoc(doc(f, `companies/${CID}/attendance/ev1`), event()));
-  await assertFails(setDoc(doc(f, `companies/${CID}/attendance/ev2`), event({ deviceId: 'other-phone' })));
+  await assertSucceeds(setDoc(doc(f, `companies/${CID}/attendance/ev2`), event({ deviceId: 'other-phone' })));
   await assertFails(setDoc(doc(f, `companies/${CID}/attendance/ev3`), event({ projectId: 'not-mine' })));
   await assertFails(setDoc(doc(f, `companies/${CID}/attendance/ev4`), event({ employeeId: BUDI })));
   await assertFails(setDoc(doc(f, `companies/${CID}/attendance/ev5`), event({ source: 'darurat' })));
@@ -325,7 +323,7 @@ test('joining as admin without a valid invite is refused', async () => {
 
 test('after an admin unlinks an employee they lose access, but keep reading their own history', async () => {
   await assertSucceeds(setDoc(doc(db('andi'), `companies/${CID}/attendance/ev1`), event()));
-  await assertSucceeds(updateDoc(doc(db('owner'), `companies/${CID}/employees/${ANDI}`), { uid: null, linkedVia: null, deviceId: null }));
+  await assertSucceeds(updateDoc(doc(db('owner'), `companies/${CID}/employees/${ANDI}`), { uid: null, linkedVia: null }));
   await assertFails(setDoc(doc(db('andi'), `companies/${CID}/attendance/ev2`), event()));
   await assertFails(getDoc(doc(db('andi'), `companies/${CID}`)));
   await assertSucceeds(getDocs(query(collection(db('andi'), `companies/${CID}/attendance`), where('uid', '==', 'andi'))));

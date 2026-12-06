@@ -11,8 +11,8 @@ import 'package:uuid/uuid.dart';
 import '../core/formatters.dart';
 import '../models/attendance.dart';
 import '../models/models.dart';
-import '../services/device_id_service.dart';
 import '../services/face_store.dart';
+import '../services/update_service.dart';
 import 'demo_repository.dart';
 import 'firebase_repository.dart';
 import 'repository.dart';
@@ -53,7 +53,6 @@ class Session extends ChangeNotifier {
   Person? person;
   Company? company;
   Employee? employee;
-  String deviceId = '';
 
   /// Pesan untuk layar masuk / kode undangan (mis. "akun dilepas dari perusahaan").
   String? notice;
@@ -75,6 +74,14 @@ class Session extends ChangeNotifier {
   LocState locState = LocState.checking;
   bool online = true;
   bool syncing = false;
+
+  String appVersion = '';
+  AppUpdate? availableUpdate;
+  bool checkingUpdate = false;
+  String? _dismissedUpdateVersion;
+  DateTime? _lastUpdateCheck;
+
+  bool get shouldPromptUpdate => availableUpdate != null && availableUpdate!.latestVersion != _dismissedUpdateVersion;
 
   String _todayKey = Fmt.dateKey(DateTime.now());
   StreamSubscription? _empSub, _projSub, _recentSub, _reqSub, _apprSub, _teamSub, _posSub, _connSub;
@@ -231,7 +238,7 @@ class Session extends ChangeNotifier {
   // ---------- siklus hidup
 
   Future<void> start() async {
-    deviceId = await DeviceIdService.get();
+    unawaited(_initUpdateCheck());
     try {
       if (await DemoRepository.hasSession()) {
         final r = DemoRepository();
@@ -330,7 +337,7 @@ class Session extends ChangeNotifier {
   Future<InvitePreview> checkInvite(String code) => repo!.checkInvite(code);
 
   Future<void> redeemInvite(InvitePreview invite) async {
-    person = await repo!.redeemInvite(person!, invite, deviceId);
+    person = await repo!.redeemInvite(person!, invite);
     await _cachePerson(person!);
     notice = null;
     await _resolve();
@@ -367,7 +374,7 @@ class Session extends ChangeNotifier {
     _startStreams();
   }
 
-  /// Memeriksa status, ikatan perangkat dan data wajah. Mengatur stage bila tidak boleh lanjut.
+  /// Memeriksa status dan data wajah. Mengatur stage bila tidak boleh lanjut.
   Future<bool> _checkEmployee(Employee e) async {
     final r = repo!;
     if (!e.isActive) {
@@ -375,18 +382,6 @@ class Session extends ChangeNotifier {
       return false;
     }
     if (r.isDemo) return true;
-    if (e.deviceId == null || e.deviceId!.isEmpty) {
-      try {
-        await r.bindDevice(ref!, deviceId);
-        employee = Employee.fromMap(e.id, e.companyId, {...e.toMap(), 'deviceId': deviceId});
-      } catch (_) {
-        _block('Perangkat belum bisa diikat. Periksa koneksi internet lalu buka ulang aplikasi.');
-        return false;
-      }
-    } else if (e.deviceId != deviceId) {
-      _block('Akun ini terikat dengan perangkat lain. Hubungi admin perusahaan untuk mereset perangkat.');
-      return false;
-    }
     final local = await FaceStore.has(person!.uid);
     if (!e.faceRegistered) {
       _setStage(AppStage.needsFace);
@@ -414,7 +409,7 @@ class Session extends ChangeNotifier {
     _setStage(AppStage.blocked);
   }
 
-  /// Muat ulang setelah masalah (mis. admin mereset perangkat/wajah).
+  /// Muat ulang setelah masalah (mis. admin mengaktifkan kembali atau mereset wajah).
   Future<void> retry() async {
     _setStage(AppStage.loading);
     try {
@@ -473,8 +468,8 @@ class Session extends ChangeNotifier {
       final old = employee;
       employee = e;
       if (!r.isDemo) _cacheEmployee(e);
-      // Admin menonaktifkan, mereset perangkat, atau mereset wajah saat aplikasi terbuka.
-      if (!e.isActive || (e.deviceId ?? '') != (old?.deviceId ?? '') || (old?.faceRegistered == true && !e.faceRegistered)) {
+      // Admin menonaktifkan atau mereset wajah saat aplikasi terbuka.
+      if (!e.isActive || (old?.faceRegistered == true && !e.faceRegistered)) {
         _stopStreams();
         return _resolve();
       }
@@ -576,6 +571,41 @@ class Session extends ChangeNotifier {
 
   void onResume() {
     if (stage == AppStage.ready && locState != LocState.ok) _startLocation();
+    final last = _lastUpdateCheck;
+    if (last == null || DateTime.now().difference(last) > const Duration(hours: 6)) {
+      unawaited(checkForUpdate());
+    }
+  }
+
+  Future<void> _initUpdateCheck() async {
+    appVersion = await UpdateService.currentVersion();
+    _dismissedUpdateVersion = await UpdateService.dismissedVersion();
+    notifyListeners();
+    await checkForUpdate();
+  }
+
+  Future<UpdateCheckResult> checkForUpdate({bool manual = false}) async {
+    if (checkingUpdate) return UpdateCheckResult(update: availableUpdate);
+    checkingUpdate = true;
+    if (manual) notifyListeners();
+    try {
+      if (appVersion.isEmpty) appVersion = await UpdateService.currentVersion();
+      final res = await UpdateService.checkForUpdate(installedVersion: appVersion);
+      _lastUpdateCheck = DateTime.now();
+      if (!res.failed) availableUpdate = res.update;
+      return res;
+    } finally {
+      checkingUpdate = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> dismissUpdatePopup() async {
+    final v = availableUpdate?.latestVersion;
+    if (v == null) return;
+    _dismissedUpdateVersion = v;
+    notifyListeners();
+    await UpdateService.dismissVersion(v);
   }
 
   /// Posisi terbaru yang akurat untuk pencatatan kehadiran.
@@ -636,7 +666,7 @@ class Session extends ChangeNotifier {
       accuracy: pos.accuracy,
       distance: dist,
       inRadius: project != null && dist != null && dist <= project.radius,
-      deviceId: deviceId,
+      deviceId: '',
       lateMinutes: late,
       earlyMinutes: early,
       overtimeMinutes: overtime,

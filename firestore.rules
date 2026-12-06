@@ -199,18 +199,16 @@ service cloud.firestore {
 
         allow create: if isAdmin(cid) && validEmployee(request.resource.data)
           && request.resource.data.get('uid', null) == null
-          && request.resource.data.get('deviceId', null) == null
           && request.resource.data.get('faceRegistered', false) == false;
 
         // Hanya karyawan tanpa akun tertaut yang boleh dihapus; selebihnya dinonaktifkan.
         allow delete: if isAdmin(cid) && resource.data.get('uid', null) == null;
 
         allow update: if
-          // Admin: semua data kepegawaian. Tautan akun, perangkat dan wajah hanya bisa DILEPAS/DIRESET.
+          // Admin: semua data kepegawaian. Tautan akun dan wajah hanya bisa DILEPAS/DIRESET.
           (isAdmin(cid) && validEmployee(request.resource.data)
             && (!('uid' in changed()) || request.resource.data.uid == null)
             && (!('linkedVia' in changed()) || request.resource.data.linkedVia == null)
-            && (!('deviceId' in changed()) || request.resource.data.deviceId == null)
             && (!('faceRegistered' in changed()) || request.resource.data.faceRegistered == false))
 
           // Penautan akun lewat kode undangan (batch bersama invites/{code} dan users/{uid}).
@@ -218,7 +216,7 @@ service cloud.firestore {
             && resource.data.get('uid', null) == null
             && resource.data.status == 'aktif'
             && request.resource.data.uid == request.auth.uid
-            && changed().hasOnly(['uid', 'linkedEmail', 'linkedAt', 'linkedVia', 'deviceId', 'deviceBoundAt',
+            && changed().hasOnly(['uid', 'linkedEmail', 'linkedAt', 'linkedVia',
                                    'faceRegistered', 'faceRegisteredAt', 'updatedAt'])
             && request.resource.data.linkedVia is string
             && get(inviteDoc(request.resource.data.linkedVia)).data.type == 'employee'
@@ -229,11 +227,10 @@ service cloud.firestore {
             && getAfter(inviteDoc(request.resource.data.linkedVia)).data.usedBy == request.auth.uid
             && get(userDoc(request.auth.uid)).data.get('employment', null) == null)
 
-          // Karyawan tertaut: mengikat perangkat SEKALI dan menandai wajah terdaftar.
+          // Karyawan tertaut: menandai wajah terdaftar.
           || (signedIn()
             && resource.data.get('uid', null) == request.auth.uid
-            && changed().hasOnly(['deviceId', 'deviceBoundAt', 'faceRegistered', 'faceRegisteredAt'])
-            && (!('deviceId' in changed()) || (resource.data.get('deviceId', null) == null && request.resource.data.deviceId is string))
+            && changed().hasOnly(['faceRegistered', 'faceRegisteredAt'])
             && (!('faceRegistered' in changed()) || request.resource.data.faceRegistered == true));
       }
 
@@ -252,13 +249,11 @@ service cloud.firestore {
           || isSupervisorOf(cid, resource.data.employeeId);
 
         allow create: if validEvent(request.resource.data) && (
-          // karyawan mencatat sendiri dari perangkat yang terikat
+          // karyawan mencatat sendiri
           (isActiveEmployeeOf(cid)
             && request.resource.data.employeeId == myEid(cid)
             && request.resource.data.uid == request.auth.uid
             && request.resource.data.source in ['normal', 'offline']
-            && request.resource.data.deviceId == employee(cid, myEid(cid)).get('deviceId', '')
-            && request.resource.data.deviceId != ''
             && request.resource.data.time <= request.time + duration.value(10, 'm')
             && request.resource.data.time >= request.time - duration.value(14, 'd')
             && (request.resource.data.get('projectId', null) == null

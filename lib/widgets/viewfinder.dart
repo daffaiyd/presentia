@@ -108,7 +108,7 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: EdgeInsets.symmetric(horizontal: dark ? 8 : 12, vertical: dark ? 4 : 7),
         decoration: BoxDecoration(
-          color: dark ? const Color(0x66000000) : Colors.white,
+          color: dark ? const Color(0x66000000) : AppColors.surface,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [

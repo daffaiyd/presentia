@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'core/theme.dart';
@@ -17,11 +18,22 @@ class PresentiaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final themeMode = context.select<ThemeController, ThemeMode>((t) => t.mode);
     return MaterialApp(
       title: 'Presentia',
       debugShowCheckedModeBanner: false,
       navigatorKey: rootNavigatorKey,
       theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: themeMode,
+      builder: (context, child) {
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        AppColors.setDark(dark);
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: AppTheme.overlayStyle(dark),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const _RootGate(),
     );
   }
@@ -65,13 +77,16 @@ class _RootGateState extends State<_RootGate> {
 class _Splash extends StatelessWidget {
   const _Splash();
   @override
-  Widget build(BuildContext context) => const Scaffold(
-        backgroundColor: AppColors.bg,
-        body: Center(child: PresentiaLogo()),
-      );
+  Widget build(BuildContext context) {
+    Theme.of(context);
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: const Center(child: PresentiaLogo()),
+    );
+  }
 }
 
-/// Akun tidak bisa dipakai di perangkat ini untuk sementara (dinonaktifkan, perangkat lain, data wajah hilang).
+/// Akun tidak bisa dipakai untuk sementara (dinonaktifkan atau data wajah belum ditemukan di perangkat ini).
 class _BlockedScreen extends StatefulWidget {
   const _BlockedScreen();
   @override
@@ -83,6 +98,7 @@ class _BlockedScreenState extends State<_BlockedScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final s = context.watch<Session>();
     return Scaffold(
       body: SafeArea(
@@ -91,9 +107,9 @@ class _BlockedScreenState extends State<_BlockedScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const PresentiaLogo(),
             const Spacer(),
-            const IconBox(Icons.lock_person_outlined, size: 56, bg: AppColors.amberSoft, fg: AppColors.amber),
+            IconBox(Icons.lock_person_outlined, size: 56, bg: AppColors.amberSoft, fg: AppColors.amber),
             const SizedBox(height: 16),
-            const Text('Akun belum bisa dipakai', style: T.h1),
+            Text('Akun belum bisa dipakai', style: T.h1),
             const SizedBox(height: 8),
             Text(s.blockedReason ?? '', style: T.bodyMuted),
             const SizedBox(height: 6),

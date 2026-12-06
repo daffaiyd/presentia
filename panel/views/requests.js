@@ -5,7 +5,8 @@ import {
   $, esc, initials, toast, openDialog, showError, busy, toDate, fmtDate, fmtDateTime, fmtTime, fmtMinutes, fmtMeters, parseKey,
 } from '../lib/ui.js';
 import { REQUEST_LABEL, CATEGORY_LABEL, STATUS_LABEL, KIND_LABEL, requestDays } from '../lib/attendance.js';
-import { TILE_URL, TILE_ATTRIBUTION } from '../config.js';
+import { loadGoogleMaps, showMapError, mapThemeStyles } from '../lib/maps.js';
+import { onThemeChange } from '../lib/theme.js';
 import { store, employeeById } from '../app.js';
 
 const filters = { status: 'menunggu', type: '', q: '' };
@@ -115,17 +116,56 @@ export function openRequest(id) {
     </div>`,
     async onMount(el, close) {
       if (r.type === 'darurat' && r.lat != null) {
-        setTimeout(() => {
-          const map = L.map(el.querySelector('#rMap'));
-          L.tileLayer(TILE_URL, { maxZoom: 20, attribution: TILE_ATTRIBUTION }).addTo(map);
-          const pts = [[r.lat, r.lng]];
-          L.circleMarker([r.lat, r.lng], { radius: 7, color: '#fff', weight: 3, fillColor: '#2F6BE0', fillOpacity: 1 }).addTo(map).bindTooltip('Posisi karyawan');
-          if (r.projectLat != null) {
-            L.circle([r.projectLat, r.projectLng], { radius: r.radius || 100, color: '#0E6B63', weight: 1.6, fillOpacity: 0.15 }).addTo(map).bindTooltip(r.projectName || 'Proyek');
-            pts.push([r.projectLat, r.projectLng]);
+        const mapEl = el.querySelector('#rMap');
+        loadGoogleMaps().then((gmaps) => {
+          if (!el.isConnected) return;
+          const userPos = { lat: r.lat, lng: r.lng };
+          const map = new gmaps.Map(mapEl, {
+            center: userPos,
+            zoom: 16,
+            styles: mapThemeStyles(),
+            mapTypeControl: false,
+            streetViewControl: false,
+            fullscreenControl: false,
+          });
+          const unsubTheme = onThemeChange((dark) => {
+            if (!el.isConnected) return unsubTheme();
+            map.setOptions({ styles: mapThemeStyles(dark) });
+          });
+          new gmaps.Marker({
+            position: userPos,
+            map,
+            title: 'Posisi karyawan',
+            icon: {
+              path: gmaps.SymbolPath.CIRCLE,
+              scale: 7,
+              fillColor: '#2F6BE0',
+              fillOpacity: 1,
+              strokeColor: '#FFFFFF',
+              strokeWeight: 3,
+            },
+          });
+          if (r.projectLat != null && r.projectLng != null) {
+            const projPos = { lat: r.projectLat, lng: r.projectLng };
+            const circle = new gmaps.Circle({
+              map,
+              center: projPos,
+              radius: r.radius || 100,
+              strokeColor: '#0E6B63',
+              strokeOpacity: 0.75,
+              strokeWeight: 1.6,
+              fillColor: '#0E6B63',
+              fillOpacity: 0.15,
+            });
+            const bounds = new gmaps.LatLngBounds();
+            bounds.extend(userPos);
+            bounds.union(circle.getBounds());
+            map.fitBounds(bounds, 32);
+            gmaps.event.addListenerOnce(map, 'idle', () => {
+              if (map.getZoom() > 17) map.setZoom(17);
+            });
           }
-          map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 17 });
-        }, 50);
+        }).catch((e) => showMapError(mapEl, e.message));
       }
       el.querySelector('.dlg-foot').onclick = async (ev) => {
         const b = ev.target.closest('[data-set]');

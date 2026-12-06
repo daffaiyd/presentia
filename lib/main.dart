@@ -4,17 +4,16 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
+import 'core/theme.dart';
 import 'data/session.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.dark,
-    statusBarBrightness: Brightness.light,
-  ));
+
+  final theme = ThemeController();
+  await theme.load();
 
   var firebaseReady = false;
   try {
@@ -25,6 +24,14 @@ Future<void> main() async {
   }
 
   final session = Session(firebaseReady: firebaseReady);
-  runApp(ChangeNotifierProvider.value(value: session, child: const PresentiaApp()));
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: session),
+        ChangeNotifierProvider.value(value: theme),
+      ],
+      child: const PresentiaApp(),
+    ),
+  );
   session.start();
 }

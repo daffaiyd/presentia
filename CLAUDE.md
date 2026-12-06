@@ -1,10 +1,11 @@
 # Presentia — project notes for Claude
 
-> **Branch `collab-face-recognition`:** this branch has the whole app WITHOUT the face recognition engine, for the
-> team that implements it. The face screens call the `FaceRecognition` interface
-> (`lib/services/face_recognition.dart`); until a real implementation is plugged in, a placeholder
-> passes every liveness step and accepts every face. Contract and rules: `docs/FACE_INTERFACE.md`.
-> The ML Kit + MobileFaceNet engine described below lives only on `main`.
+> **Branch `collab-face-recognition`:** this branch has the whole app WITH real ML Kit liveness detection
+> (`lib/services/face_liveness.dart`) and WITHOUT the face matching/embedding engine, for the team that
+> implements it. The face screens call the `FaceRecognition` interface
+> (`lib/services/face_recognition.dart`); until a real matching implementation is plugged in,
+> `PlaceholderFaceRecognition` runs real liveness checks and accepts every face during matching. Contract
+> and rules: `docs/FACE_INTERFACE.md`. The full ML Kit + MobileFaceNet engine lives only on `main`.
 
 Multi-company, face-verified attendance for construction contractors.
 - **Mobile app (Flutter)** for the contractor's own employees.
@@ -65,9 +66,9 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
    or "start" button. Previous agents kept doing this.
 2. **Face vectors are stored only on the device** (flutter_secure_storage, `lib/services/face_store.dart`,
    keyed by account uid). Never upload them.
-3. **The employment is bound to the phone it was linked on** (`employees/{eid}.deviceId`). The app has no
-   unbind or rebind feature. Resets (device, face, unlink account) live only in the web panel
-   (Karyawan → detail), done by the company's admins.
+3. **No device binding.** Employments are no longer locked to a single phone (`deviceId` / `deviceBoundAt`
+   removed). Resets (face reset, unlink account) live only in the web panel (Karyawan → detail), done by
+   the company's admins.
 4. **No placeholder, hint or prefilled text in ANY text box**, in the app and the panel, especially
    "Alasan" in Pengajuan Izin. No `hintText`, `labelText` or initial values; labels go above the fields as
    separate Text widgets / `<label>`s. (Edit forms show the current values; that's fine.)
@@ -84,9 +85,9 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
      the admin panel or readable by admins. Crew members have no accounts or face scans.
 7. **No debugging, development or testing features, menus or buttons** in the app. (The panel's
    "emulator" badge only appears on localhost.)
-8. **The map uses CARTO Voyager raster tiles with the owner's CARTO API key** (`_cartoKey` in
-   `lib/widgets/project_map.dart`; `CARTO_KEY` in `panel/config.js`). Keep the CARTO + OpenStreetMap
-   attribution.
+8. **Maps use Google Maps** (`google_maps_flutter` in `lib/widgets/project_map.dart`, API key read from
+   `android/local.properties` as `GOOGLE_MAPS_API_KEY` — gitignored; Google Maps JS API in `panel/lib/maps.js`
+   with `GOOGLE_MAPS_API_KEY` in `panel/config.js`).
 9. **Demo accounts**, all with password `demo123`, typed into the login screen's Email field; see
    `lib/data/demo_repository.dart`:
    - `DEMO`: employee;
@@ -119,9 +120,11 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
     (lateness, night shifts, early leave / overtime, shifts and visits) and must match
     `panel/lib/attendance.js`.
   - Face:
-    - `services/face_recognition.dart` (`collab-face-recognition`): the `FaceRecognition` interface the face screens use,
-      plus `PlaceholderFaceRecognition`. On `main` the engine is `services/face_engine.dart` (ML Kit,
-      MobileFaceNet TFLite, liveness tracker, threshold 0.62) and `services/face_camera.dart`.
+    - `services/face_recognition.dart` & `services/face_liveness.dart` (`collab-face-recognition`): the
+      `FaceRecognition` interface, real ML Kit liveness detection (`LivenessFaceRecognition`, `LivenessTracker`,
+      `framingHint`), plus `PlaceholderFaceRecognition` (placeholder matching only). On `main` the full
+      engine is `services/face_engine.dart` (ML Kit, MobileFaceNet TFLite, liveness tracker, threshold 0.62)
+      and `services/face_camera.dart`.
   - Attendance events are immutable, with IDs made on the phone so an offline retry is safe.
   - Photos are compressed on the phone (`compressPhoto` in `leave_request_screen.dart`) into
     `requestPhotos`.
@@ -146,7 +149,7 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
 - **Panel** (`panel/`): `app.js` handles auth, the company picker, live `onSnapshot` store and the hash
   router. Each view in `views/` has `mount` / `update` and gets its own container. Views:
   - overview, employees (with invite codes);
-  - projects (Leaflet map + Nominatim search);
+  - projects (Google Maps + Places/Geocoder search);
   - requests, recap (SheetJS export), company;
   - auth and onboarding.
 
@@ -155,8 +158,8 @@ and panel pages with `panel/style.css`. The visual system is written up in the r
   (and updates it when the supervisor is renamed).
 
 ## Known trade-offs agreed with the owner
-- Reinstalling the app or changing phones loses the local face data. An admin must reset the face (and the
-  device, for a new phone) in the web panel before that employee can record again.
+- Reinstalling the app or changing phones loses the local face data. An admin must reset the face in the
+  web panel before that employee can record again.
 - A demo account can never be outside the radius, so Absen Darurat can't be tested with demo accounts.
 - Only the contractor's own staff have accounts. Workers in mandor crews are only recorded by their mandor
   in Kru Saya, without accounts, face checks or admin visibility.

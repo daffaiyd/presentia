@@ -31,6 +31,12 @@ flutter run
 `android/app/google-services.json` isn't in Git. Download it from Firebase Console → Project settings →
 Your apps → Android, or run `flutterfire configure --project=presentia-app-zpkqm`.
 
+**Google Maps API key:**
+- Mobile app (Android): add `GOOGLE_MAPS_API_KEY=your_key` to `android/local.properties` (gitignored, read by
+  `android/app/build.gradle.kts` into `AndroidManifest.xml`). Enable **Maps SDK for Android** in Google Cloud Console.
+- Web panel: set `GOOGLE_MAPS_API_KEY` in `panel/config.js` and restrict the key by HTTP referrer. Enable
+  **Maps JavaScript API** (plus **Places API** or **Geocoding API** for address search).
+
 iOS (needs a Mac): after setup, set `platform :ios, '15.5'` in `ios/Podfile` (required by ML Kit), then
 run `cd ios && pod install`.
 
@@ -174,4 +180,4 @@ manage companies through the web panel instead.
 ## Credits
 - Face embedding model (`main` only; the `collab-face-recognition` branch ships no model): MobileFaceNet TFLite from [FaceRecognitionAuth](https://github.com/MCarlomagno/FaceRecognitionAuth) (BSD-3-Clause).
 - Font: Inter (SIL OFL, see `assets/fonts/OFL.txt`).
-- Map tiles: © OpenStreetMap contributors, © CARTO.
+- Maps: Google Maps Platform.

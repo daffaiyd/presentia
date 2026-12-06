@@ -101,7 +101,7 @@ class _LoginScreenState extends State<LoginScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (c) => StatefulBuilder(
         builder: (c, setSheet) => Padding(
@@ -110,11 +110,11 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const IconBox(Icons.lock_reset_rounded, size: 40),
               const SizedBox(height: 12),
-              const Text('Lupa password?', style: T.h3),
+              Text('Lupa password?', style: T.h3),
               const SizedBox(height: 6),
-              const Text('Kami kirimkan tautan untuk membuat password baru ke email Anda.', style: T.bodyMuted),
+              Text('Kami kirimkan tautan untuk membuat password baru ke email Anda.', style: T.bodyMuted),
               const SizedBox(height: 14),
-              const Text('Email', style: T.label),
+              Text('Email', style: T.label),
               const SizedBox(height: 6),
               TextField(controller: email, keyboardType: TextInputType.emailAddress, autocorrect: false, style: T.body, decoration: fieldDecoration(error: err)),
               const SizedBox(height: 16),
@@ -169,19 +169,19 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: _googleLoading || _loading ? null : _google,
             ),
             const SizedBox(height: 14),
-            Row(children: const [
+            Row(children: [
               Expanded(child: Divider(color: AppColors.border)),
               Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('atau dengan email', style: T.small)),
               Expanded(child: Divider(color: AppColors.border)),
             ]),
             const SizedBox(height: 14),
             if (_register) ...[
-              const Text('Nama lengkap', style: T.label),
+              Text('Nama lengkap', style: T.label),
               const SizedBox(height: 6),
               TextField(controller: _name, textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, style: T.body, decoration: fieldDecoration()),
               const SizedBox(height: 14),
             ],
-            const Text('Email', style: T.label),
+            Text('Email', style: T.label),
             const SizedBox(height: 6),
             TextField(
               controller: _email,
@@ -190,10 +190,10 @@ class _LoginScreenState extends State<LoginScreen> {
               autocorrect: false,
               enableSuggestions: false,
               style: T.body,
-              decoration: fieldDecoration(suffix: const Icon(Icons.mail_outline_rounded, size: 20, color: AppColors.textFaint)),
+              decoration: fieldDecoration(suffix: Icon(Icons.mail_outline_rounded, size: 20, color: AppColors.textFaint)),
             ),
             const SizedBox(height: 14),
-            const Text('Password', style: T.label),
+            Text('Password', style: T.label),
             const SizedBox(height: 6),
             TextField(
               controller: _pw,
@@ -213,7 +213,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: _forgot,
-                  style: TextButton.styleFrom(foregroundColor: AppColors.primary, padding: const EdgeInsets.symmetric(horizontal: 4)),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.primary, padding: EdgeInsets.symmetric(horizontal: 4)),
                   child: const Text('Lupa password?', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                 ),
               )
@@ -254,22 +254,23 @@ class _HeroBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       height: 150,
       width: double.infinity,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFFE6F3F1), Color(0xFFCFE6E2)],
+          colors: dark ? const [Color(0xFF132D2A), Color(0xFF0E2320)] : const [Color(0xFFE6F3F1), Color(0xFFCFE6E2)],
         ),
         border: Border.all(color: AppColors.primaryLine),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),
         child: Stack(children: [
-          Positioned.fill(child: CustomPaint(painter: _HeroPainter())),
+          Positioned.fill(child: CustomPaint(painter: _HeroPainter(dark: dark))),
           Positioned(
             left: 0,
             right: 0,
@@ -280,9 +281,9 @@ class _HeroBanner extends StatelessWidget {
                 width: 58,
                 height: 58,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(16),
-                  boxShadow: const [BoxShadow(color: Color(0x220E6B63), blurRadius: 16, offset: Offset(0, 6))],
+                  boxShadow: [BoxShadow(color: dark ? const Color(0x44000000) : const Color(0x220E6B63), blurRadius: 16, offset: const Offset(0, 6))],
                 ),
                 child: const Center(child: PresentiaMark(size: 36)),
               ),
@@ -298,28 +299,32 @@ class _HeroBanner extends StatelessWidget {
   Widget _floatChip(IconData icon, String label) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: Colors.white.withAlpha(235),
+          color: AppColors.surface.withAlpha(235),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppColors.primaryLine),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 13, color: AppColors.primary),
           const SizedBox(width: 4),
-          Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.text)),
+          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.text)),
           const SizedBox(width: 4),
-          const Icon(Icons.check_circle_rounded, size: 12, color: AppColors.primary),
+          Icon(Icons.check_circle_rounded, size: 12, color: AppColors.primary),
         ]),
       );
 }
 
 class _HeroPainter extends CustomPainter {
+  final bool dark;
+  _HeroPainter({required this.dark});
+
   @override
   void paint(Canvas canvas, Size s) {
+    final base = dark ? const Color(0xFF2AA89B) : const Color(0xFF0E6B63);
     final line = Paint()
-      ..color = const Color(0x330E6B63)
+      ..color = base.withAlpha(dark ? 65 : 51)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
-    final fill = Paint()..color = const Color(0x140E6B63);
+    final fill = Paint()..color = base.withAlpha(dark ? 28 : 20);
 
     // Siluet gedung bertingkat dengan grid jendela (kiri & kanan)
     void building(double x, double w, double h, int cols) {
@@ -343,7 +348,7 @@ class _HeroPainter extends CustomPainter {
 
     // Crane sederhana
     final crane = Paint()
-      ..color = const Color(0x4D0E6B63)
+      ..color = base.withAlpha(dark ? 95 : 77)
       ..strokeWidth = 1.4
       ..style = PaintingStyle.stroke;
     final cx = s.width - 112.0;
@@ -355,7 +360,7 @@ class _HeroPainter extends CustomPainter {
     final c = Offset(s.width / 2, s.height / 2);
     for (var i = 0; i < 3; i++) {
       final ring = Paint()
-        ..color = Color.fromARGB(90 - i * 25, 14, 107, 99)
+        ..color = base.withAlpha((dark ? 105 : 90) - i * 25)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.3;
       _dashedCircle(canvas, c, 44.0 + i * 24, ring);
@@ -370,5 +375,5 @@ class _HeroPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _HeroPainter oldDelegate) => oldDelegate.dark != dark;
 }

@@ -59,8 +59,8 @@ abstract class Repository {
   // ---------- kepegawaian
   Future<InvitePreview> checkInvite(String code);
 
-  /// Menautkan akun ke data karyawan lewat kode undangan dan mengikat perangkat ini.
-  Future<Person> redeemInvite(Person me, InvitePreview invite, String deviceId);
+  /// Menautkan akun ke data karyawan lewat kode undangan.
+  Future<Person> redeemInvite(Person me, InvitePreview invite);
 
   /// Mengosongkan penunjuk kepegawaian (mis. setelah admin melepas tautan).
   Future<Person> clearEmployment(Person me);
@@ -69,7 +69,6 @@ abstract class Repository {
   Future<Employee?> getEmployee(EmploymentRef ref);
   Future<Company?> getCompany(String companyId);
   Stream<List<Project>> watchProjects(String companyId);
-  Future<void> bindDevice(EmploymentRef ref, String deviceId);
   Future<void> markFaceRegistered(EmploymentRef ref);
   Stream<List<EmploymentHistory>> watchEmploymentHistory(String uid);
 

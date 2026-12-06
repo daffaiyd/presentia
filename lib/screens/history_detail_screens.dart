@@ -37,7 +37,7 @@ Future<void> showRequestPhoto(BuildContext context, LeaveRequest r) async {
             child: bytes == null
                 ? const Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator())
                 : bytes!.isEmpty
-                    ? const Padding(padding: EdgeInsets.all(28), child: Text('Foto tidak bisa dimuat.', style: T.bodyMuted))
+                    ? Padding(padding: EdgeInsets.all(28), child: Text('Foto tidak bisa dimuat.', style: T.bodyMuted))
                     : InteractiveViewer(child: Image.memory(bytes!, fit: BoxFit.contain)),
           ),
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup')),
@@ -67,7 +67,7 @@ class _SummaryCard extends StatelessWidget {
         color: AppColors.primaryTint,
         borderColor: AppColors.primaryLine,
         child: Row(children: [
-          IconBox(icon, size: 38, bg: Colors.white),
+          IconBox(icon, size: 38, bg: AppColors.surface),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -188,7 +188,7 @@ class RequestCard extends StatelessWidget {
         ],
         Row(children: [
           Expanded(child: Text(head, style: T.title)),
-          const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textFaint),
+          Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textFaint),
         ]),
         const SizedBox(height: 6),
         Pill.status(r.status.label),
@@ -199,14 +199,14 @@ class RequestCard extends StatelessWidget {
           GestureDetector(
             onTap: () => showRequestPhoto(context, r),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.attach_file_rounded, size: 14, color: AppColors.primary),
+              Icon(Icons.attach_file_rounded, size: 14, color: AppColors.primary),
               const SizedBox(width: 4),
               Text(r.photoName ?? 'Foto pendukung', style: T.small.copyWith(color: AppColors.primary, fontWeight: FontWeight.w600)),
             ]),
           ),
         ],
         const SizedBox(height: 8),
-        const Divider(height: 1, color: AppColors.divider),
+        Divider(height: 1, color: AppColors.divider),
         const SizedBox(height: 8),
         Text(foot, style: T.tiny),
       ]),
@@ -293,7 +293,7 @@ class _LateListScreenState extends State<LateListScreen> {
         const SizedBox(height: 8),
         Text('Jadwal masuk ${Fmt.hhmm(start)} WIB', style: T.small),
         const SizedBox(height: 8),
-        const Divider(height: 1, color: AppColors.divider),
+        Divider(height: 1, color: AppColors.divider),
         const SizedBox(height: 8),
         Text(how, style: T.tiny),
       ]),
@@ -351,9 +351,9 @@ class _OfflineListScreenState extends State<OfflineListScreen> {
                         const SizedBox(height: 6),
                         const Pill('Belum terkirim', tone: Tone.info),
                         const SizedBox(height: 8),
-                        const Text('Tersimpan di perangkat saat koneksi terputus.', style: T.small),
+                        Text('Tersimpan di perangkat saat koneksi terputus.', style: T.small),
                         const SizedBox(height: 8),
-                        const Divider(height: 1, color: AppColors.divider),
+                        Divider(height: 1, color: AppColors.divider),
                         const SizedBox(height: 8),
                         Text(
                           '${r.projectName.isEmpty ? 'Lokasi bebas' : r.projectName}${r.distance == null ? '' : ' · ${r.inRadius ? 'Dalam radius' : 'Di luar radius'}, ${Fmt.meters(r.distance!)}'}',

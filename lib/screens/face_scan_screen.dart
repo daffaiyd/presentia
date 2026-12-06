@@ -269,9 +269,9 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Posisikan wajah di bingkai', style: T.h2),
+                Text('Posisikan wajah di bingkai', style: T.h2),
                 const SizedBox(height: 6),
-                const Text('Pastikan wajah terlihat jelas dan cukup terang.', style: T.bodyMuted),
+                Text('Pastikan wajah terlihat jelas dan cukup terang.', style: T.bodyMuted),
                 const SizedBox(height: 16),
                 Viewfinder(
                   controller: _face.controller,

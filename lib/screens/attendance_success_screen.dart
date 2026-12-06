@@ -84,12 +84,12 @@ class _AttendanceSuccessScreenState extends State<AttendanceSuccessScreen> {
                 child: Container(
                   width: 72,
                   height: 72,
-                  decoration: const BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
                   child: Center(
                     child: Container(
                       width: 46,
                       height: 46,
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14)),
                       child: Icon(kind == AttendanceKind.pindah ? Icons.swap_horiz_rounded : Icons.done_all_rounded, color: AppColors.primary, size: 26),
                     ),
                   ),
@@ -104,7 +104,7 @@ class _AttendanceSuccessScreenState extends State<AttendanceSuccessScreen> {
                 child: Column(children: [
                   Row(children: [Expanded(child: Text(kind.label, style: T.title)), badge]),
                   const SizedBox(height: 8),
-                  const Divider(height: 1, color: AppColors.divider),
+                  Divider(height: 1, color: AppColors.divider),
                   const SizedBox(height: 6),
                   KV('Karyawan', e.name),
                   KV('Tanggal', Fmt.date(ev.time)),
@@ -112,9 +112,9 @@ class _AttendanceSuccessScreenState extends State<AttendanceSuccessScreen> {
                   KV('Lokasi', where),
                   KV('Jarak dari titik', distance),
                   const SizedBox(height: 8),
-                  const Divider(height: 1, color: AppColors.divider),
+                  Divider(height: 1, color: AppColors.divider),
                   const SizedBox(height: 10),
-                  Row(children: const [
+                  Row(children: [
                     Icon(Icons.verified_user_outlined, size: 16, color: AppColors.primary),
                     SizedBox(width: 8),
                     Text('Wajah dan lokasi terverifikasi', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary)),
@@ -136,7 +136,7 @@ class _AttendanceSuccessScreenState extends State<AttendanceSuccessScreen> {
                   borderColor: AppColors.primaryLine,
                   child: _overtimeSent
                       ? Row(children: [
-                          const Icon(Icons.task_alt_rounded, color: AppColors.primary),
+                          Icon(Icons.task_alt_rounded, color: AppColors.primary),
                           const SizedBox(width: 10),
                           Expanded(child: Text('Pengajuan lembur ${Fmt.duration(widget.result.overtimeToOffer)} dikirim ke ${e.supervisorName ?? 'admin perusahaan'}.', style: T.small.copyWith(color: AppColors.text))),
                         ])
@@ -145,7 +145,7 @@ class _AttendanceSuccessScreenState extends State<AttendanceSuccessScreen> {
                           const SizedBox(height: 4),
                           Text('Anda pulang ${Fmt.duration(widget.result.overtimeToOffer)} setelah jadwal (${Fmt.hhmm(e.scheduleEnd)}). Lembur dihitung bila disetujui ${e.supervisorName ?? 'admin perusahaan'}.', style: T.small),
                           const SizedBox(height: 12),
-                          const Text('Pekerjaan yang dikerjakan', style: T.label),
+                          Text('Pekerjaan yang dikerjakan', style: T.label),
                           const SizedBox(height: 6),
                           TextField(
                             controller: _reason,

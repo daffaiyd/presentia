@@ -37,7 +37,7 @@ Attendance built for people who move between sites: one check-in proves the face
 ## Capabilities and Constraints
 
 - Anyone can create a company in the panel and becomes its owner; admins join by code; employees link by invite code.
-- Face vectors stay on the phone and are never uploaded. The employment is bound to the phone it was linked on; resets happen only in the panel.
+- Face vectors stay on the phone and are never uploaded; face resets and account unlinking happen only in the panel.
 - Kru Saya data is private to the mandor and is never visible to admins. Crew members have no accounts or face scans.
 - Android app exists; iOS is not shipped. The landing page's "Unduh aplikasi" button downloads the release APK (arm64) from the public GitHub repo `daffaiyd/presentia-app`; it is not on the Play Store.
 - Firebase Spark plan: no Cloud Functions or Storage.
@@ -49,7 +49,7 @@ Attendance built for people who move between sites: one check-in proves the face
 - UI text is Indonesian. Plain, short, sentence case, no exclamation-mark marketing.
 - The visual system is in `DESIGN.md`.
 - The camera viewfinder shows only the live preview: no photo or illustration of a person inside it, even in depictions.
-- Maps use CARTO Voyager tiles with CARTO and OpenStreetMap attribution visible.
+- Maps use Google Maps Platform (Maps SDK for Android in the app, Maps JavaScript API in the web panel).
 
 ## Evidence on Hand
 

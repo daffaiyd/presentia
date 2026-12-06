@@ -84,19 +84,19 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
   Future<void> _pickPhoto() async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
           ListTile(
-            leading: const Icon(Icons.photo_camera_outlined, color: AppColors.primary),
-            title: const Text('Ambil foto', style: T.title),
+            leading: Icon(Icons.photo_camera_outlined, color: AppColors.primary),
+            title: Text('Ambil foto', style: T.title),
             onTap: () => Navigator.pop(c, ImageSource.camera),
           ),
           ListTile(
-            leading: const Icon(Icons.photo_library_outlined, color: AppColors.primary),
-            title: const Text('Pilih dari galeri', style: T.title),
+            leading: Icon(Icons.photo_library_outlined, color: AppColors.primary),
+            title: Text('Pilih dari galeri', style: T.title),
             onTap: () => Navigator.pop(c, ImageSource.gallery),
           ),
           const SizedBox(height: 8),
@@ -172,7 +172,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
           ScreenHeader(title: 'Pengajuan Izin', subtitle: 'Ditinjau ${s.employee?.supervisorName ?? 'admin perusahaan'}'),
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
-              const Text('Keperluan Izin', style: T.label),
+              Text('Keperluan Izin', style: T.label),
               const SizedBox(height: 8),
               Row(children: [
                 _kindChip('sakit', 'Sakit', Icons.medical_services_outlined),
@@ -188,7 +188,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
                 Expanded(child: _dateField('Tanggal selesai', _end, () => _pickDate(false))),
               ]),
               const SizedBox(height: 16),
-              const Text('Alasan', style: T.label),
+              Text('Alasan', style: T.label),
               const SizedBox(height: 6),
               TextField(
                 controller: _reason,
@@ -201,7 +201,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
               ),
               const SizedBox(height: 6),
               Row(children: [
-                const Expanded(child: Text('Foto pendukung', style: T.label)),
+                Expanded(child: Text('Foto pendukung', style: T.label)),
                 Text('Opsional', style: T.tiny.copyWith(color: AppColors.textMuted)),
               ]),
               const SizedBox(height: 6),
@@ -227,7 +227,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
           duration: const Duration(milliseconds: 180),
           height: 64,
           decoration: BoxDecoration(
-            color: selected ? AppColors.primaryTint : Colors.white,
+            color: selected ? AppColors.primaryTint : AppColors.surface,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: selected ? AppColors.primary : AppColors.border, width: selected ? 1.5 : 1),
           ),
@@ -250,10 +250,10 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
           child: Container(
             height: 46,
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
+            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
             child: Row(children: [
               Expanded(child: Text(Fmt.dateShort(value), style: T.body)),
-              const Icon(Icons.calendar_today_outlined, size: 16, color: AppColors.textFaint),
+              Icon(Icons.calendar_today_outlined, size: 16, color: AppColors.textFaint),
             ]),
           ),
         ),
@@ -265,16 +265,16 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
         child: Container(
           height: 92,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: AppColors.primaryLine),
           ),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Icon(Icons.add_a_photo_outlined, color: AppColors.primary, size: 22),
+            Icon(Icons.add_a_photo_outlined, color: AppColors.primary, size: 22),
             const SizedBox(height: 6),
             Text('Ambil atau pilih foto', style: T.label.copyWith(color: AppColors.primary)),
             const SizedBox(height: 2),
-            const Text('JPG / PNG · dikecilkan otomatis', style: T.tiny),
+            Text('JPG / PNG · dikecilkan otomatis', style: T.tiny),
           ]),
         ),
       );
@@ -290,7 +290,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
               _photo = null;
               _photoName = null;
             }),
-            icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textMuted),
+            icon: Icon(Icons.close_rounded, size: 18, color: AppColors.textMuted),
           ),
         ]),
       );
