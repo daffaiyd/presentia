@@ -158,6 +158,10 @@ class Employee {
   /// Mandor yang mengelola kru harian (tukang, kenek, laden). Diatur admin di panel.
   final bool isMandor;
 
+  /// Penghitung indikasi kecurangan liveness (gerakan berlawanan) dan penanda akun untuk admin.
+  final int livenessExploitCount;
+  final bool livenessFlagged;
+
   const Employee({
     required this.id,
     required this.companyId,
@@ -177,6 +181,8 @@ class Employee {
     this.uid,
     this.faceRegistered = false,
     this.isMandor = false,
+    this.livenessExploitCount = 0,
+    this.livenessFlagged = false,
   });
 
   bool get isActive => status == 'aktif';
@@ -204,6 +210,8 @@ class Employee {
       uid: toStr(m['uid']),
       faceRegistered: m['faceRegistered'] == true,
       isMandor: m['isMandor'] == true,
+      livenessExploitCount: toInt(m['livenessExploitCount']),
+      livenessFlagged: m['livenessFlagged'] == true,
     );
   }
 

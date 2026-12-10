@@ -23,7 +23,7 @@ export default {
     root = el;
     // Tautan dari Ringkasan, mis. #/karyawan?tampil=unlinked, langsung membuka daftar yang tersaring.
     const preset = new URLSearchParams(location.hash.split('?')[1] || '').get('tampil');
-    if (['aktif', 'unlinked', 'nosup', 'nonaktif', ''].includes(preset)) filters.status = preset;
+    if (['aktif', 'flagged', 'unlinked', 'nosup', 'nonaktif', ''].includes(preset)) filters.status = preset;
     el.innerHTML = `
       <div class="page-head">
         <div class="titles"><h1>Karyawan</h1><div class="sub" id="empSub"></div></div>
@@ -35,6 +35,7 @@ export default {
         <div class="field"><label for="fs">Tampilkan</label>
           <select id="fs">
             <option value="aktif">Karyawan aktif</option>
+            <option value="flagged">Ditandai liveness</option>
             <option value="unlinked">Belum tertaut akun</option>
             <option value="nosup">Tanpa atasan</option>
             <option value="nonaktif">Nonaktif</option>
@@ -67,6 +68,7 @@ export default {
     const q = filters.q.trim().toLowerCase();
     const list = store.employees.filter((e) => {
       if (filters.status === 'aktif' && e.status !== 'aktif') return false;
+      if (filters.status === 'flagged' && (!e.livenessFlagged || e.status !== 'aktif')) return false;
       if (filters.status === 'nonaktif' && e.status !== 'nonaktif') return false;
       if (filters.status === 'unlinked' && (e.uid || e.status !== 'aktif')) return false;
       if (filters.status === 'nosup' && (e.supervisorId || e.status !== 'aktif')) return false;
@@ -75,7 +77,8 @@ export default {
     }).sort((a, b) => a.name.localeCompare(b.name, 'id'));
 
     const active = store.employees.filter((e) => e.status === 'aktif');
-    $('#empSub').textContent = `${active.length} aktif · ${active.filter((e) => e.uid).length} sudah memakai aplikasi`;
+    const flaggedCount = active.filter((e) => e.livenessFlagged).length;
+    $('#empSub').textContent = `${active.length} aktif · ${active.filter((e) => e.uid).length} sudah memakai aplikasi${flaggedCount ? ` · ${flaggedCount} ditandai liveness` : ''}`;
     if (!store.ready.employees) { $('#empRows').innerHTML = '<tr><td colspan="5" class="empty">Memuat…</td></tr>'; return; }
     if (!list.length) {
       $('#empRows').innerHTML = `<tr><td colspan="5" class="empty">${store.employees.length ? 'Tidak ada karyawan yang cocok.' : 'Belum ada karyawan. Klik “Tambah karyawan”.'}</td></tr>`;
@@ -85,7 +88,7 @@ export default {
       const projects = (e.projectIds || []).map((id) => projectById(id)?.name).filter(Boolean);
       const sup = e.supervisorId ? employeeById(e.supervisorId) : null;
       return `<tr class="click" data-id="${esc(e.id)}">
-        <td><div class="who-cell"><div class="avatar">${esc(initials(e.name))}</div><div><div class="name">${esc(e.name)}</div><div class="tiny muted">${esc([e.employeeNo, e.position].filter(Boolean).join(' · '))}${e.isMandor ? ' <span class="badge plain">Mandor</span>' : ''}</div></div></div></td>
+        <td><div class="who-cell"><div class="avatar">${esc(initials(e.name))}</div><div><div class="name">${esc(e.name)}${e.livenessFlagged ? ' <span class="badge off">Indikasi liveness</span>' : ''}</div><div class="tiny muted">${esc([e.employeeNo, e.position].filter(Boolean).join(' · '))}${e.isMandor ? ' <span class="badge plain">Mandor</span>' : ''}</div></div></div></td>
         <td>${projects.length ? esc(projects.slice(0, 2).join(', ')) + (projects.length > 2 ? ` <span class="muted">+${projects.length - 2}</span>` : '') : '<span class="faint">—</span>'}</td>
         <td>${sup ? esc(sup.name) : '<span class="badge warn">Tanpa atasan</span>'}</td>
         <td>${esc(POLICY_LABEL[e.policy] || e.policy)}<div class="tiny muted">${e.policy === 'none' ? '' : `${esc(e.scheduleStart)}–${esc(e.scheduleEnd)}`}</div></td>
@@ -126,11 +129,17 @@ export function openDetail(id) {
     ['Mandor', e.isMandor ? 'Ya · mencatat kru harian di aplikasi (catatan pribadi mandor)' : 'Tidak'],
     ['Akun aplikasi', e.uid ? `${e.linkedEmail || 'Tertaut'} · sejak ${fmtDate(toDate(e.linkedAt))}` : inv ? `Kode ${formatCode(inv.id)} berlaku s.d. ${fmtDateTime(toDate(inv.expiresAt))}` : 'Belum tertaut'],
     ['Wajah', e.faceRegistered ? `Terdaftar ${fmtDate(toDate(e.faceRegisteredAt))}` : 'Belum terdaftar'],
+    ['Keamanan liveness', e.livenessFlagged
+      ? `Ditandai (${e.livenessExploitCount || 0} percobaan${e.livenessFlaggedAt ? ` · sejak ${fmtDateTime(toDate(e.livenessFlaggedAt))}` : ''})`
+      : (e.livenessExploitCount > 0 ? `${e.livenessExploitCount} peringatan gerakan tidak sesuai` : 'Normal')],
     ['Status', e.status === 'aktif' ? 'Aktif' : 'Nonaktif'],
   ];
 
   const actions = [];
   actions.push(['edit', 'Ubah data', 'Jabatan, proyek, atasan, jadwal dan kebijakan presensi.', 'Ubah', '']);
+  if (e.livenessFlagged || (e.livenessExploitCount || 0) > 0) {
+    actions.push(['clearFlag', 'Hapus tanda liveness', 'Reset penghitung indikasi kecurangan liveness dan hapus penanda pada akun ini setelah ditinjau.', 'Hapus tanda', '']);
+  }
   if (!e.uid && e.status === 'aktif') {
     actions.push(['invite', inv ? 'Kode undangan' : 'Buat kode undangan', inv ? 'Tampilkan atau kirim ulang kode yang masih berlaku.' : 'Karyawan memasukkan kode ini di aplikasi untuk menautkan akunnya.', inv ? 'Tampilkan' : 'Buat kode', 'primary']);
   }
@@ -145,6 +154,7 @@ export function openDetail(id) {
     title: e.name,
     sub: [e.employeeNo, e.position].filter(Boolean).join(' · '),
     body: `<div class="dlg-body">
+      ${e.livenessFlagged ? `<div class="error" style="margin-bottom:14px"><b>Indikasi kecurangan liveness:</b> ${esc(String(e.livenessExploitCount || 0))} percobaan gerakan tidak sesuai.${e.livenessLastExploitReason ? ` Terakhir: ${esc(e.livenessLastExploitReason)}` : ''}${e.livenessLastExploitAt ? ` (${esc(fmtDateTime(toDate(e.livenessLastExploitAt)))})` : ''}.</div>` : ''}
       <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       <div class="section-title">Aksi</div>
       <div class="actions">${actions.map(([key, t, d, label, cls, disabled]) => `
@@ -158,6 +168,15 @@ export function openDetail(id) {
         if (!b) return;
         const act = b.dataset.act;
         if (act === 'edit') { close(); return openForm(e); }
+        if (act === 'clearFlag') return run(close, b, 'Hapus tanda liveness?', `Penanda dan penghitung indikasi kecurangan liveness pada akun ${esc(e.name)} akan direset ke 0.`, 'Hapus tanda',
+          () => updateDoc(doc(db, path(e.id)), {
+            livenessFlagged: false,
+            livenessExploitCount: 0,
+            livenessFlaggedAt: null,
+            livenessLastExploitAt: null,
+            livenessLastExploitReason: null,
+            updatedAt: serverTimestamp(),
+          }), 'Tanda liveness dihapus.');
         if (act === 'invite') { close(); return inv ? showInvite(e, inv) : createInvite(e); }
         if (act === 'face') return run(close, b, 'Reset wajah?', `${esc(e.name)} akan mengatur ulang pertanyaan keamanan dan merekam wajah lagi saat membuka aplikasi.`, 'Reset wajah',
           () => {
@@ -169,7 +188,12 @@ export function openDetail(id) {
         if (act === 'unlink') return run(close, b, 'Lepas akun?', `Akun ${esc(e.linkedEmail || '')} tidak lagi terhubung ke data ${esc(e.name)}. Data wajah dan pertanyaan keamanan ikut dihapus. Riwayat presensi tetap tersimpan, dan Anda bisa membuat kode undangan baru.`, 'Lepas akun',
           () => {
             const b2 = writeBatch(db);
-            b2.update(doc(db, path(e.id)), { uid: null, linkedVia: null, linkedEmail: null, linkedAt: null, faceRegistered: false, faceRegisteredAt: null, updatedAt: serverTimestamp() });
+            b2.update(doc(db, path(e.id)), {
+              uid: null, linkedVia: null, linkedEmail: null, linkedAt: null,
+              faceRegistered: false, faceRegisteredAt: null,
+              livenessFlagged: false, livenessExploitCount: 0, livenessFlaggedAt: null, livenessLastExploitAt: null, livenessLastExploitReason: null,
+              updatedAt: serverTimestamp(),
+            });
             b2.delete(doc(db, `companies/${store.cid}/faceVaults/${e.id}`));
             return b2.commit();
           }, 'Akun dilepas.', true);

@@ -265,6 +265,22 @@ class FirebaseRepository implements Repository {
       }).timeout(const Duration(seconds: 10), onTimeout: () {});
 
   @override
+  Future<void> recordLivenessExploit(EmploymentRef r, {required int nextCount, required bool flagged, required String reason}) {
+    final now = FieldValue.serverTimestamp();
+    final data = <String, dynamic>{
+      'livenessExploitCount': nextCount,
+      'livenessLastExploitAt': now,
+      'livenessLastExploitReason': reason.length > 160 ? reason.substring(0, 160) : reason,
+      'appVersion': kClientAppVersion,
+    };
+    if (flagged) {
+      data['livenessFlagged'] = true;
+      data['livenessFlaggedAt'] = now;
+    }
+    return _emp(r).update(data).timeout(const Duration(seconds: 10), onTimeout: () {});
+  }
+
+  @override
   Future<FaceVault?> getFaceVault(String cid, String eid) async {
     final s = await _db.doc('${_c(cid)}/faceVaults/$eid').get().timeout(const Duration(seconds: 12));
     return s.exists ? FaceVault.fromMap(s.id, s.data()!) : null;

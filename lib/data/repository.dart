@@ -71,6 +71,7 @@ abstract class Repository {
   Future<Company?> getCompany(String companyId);
   Stream<List<Project>> watchProjects(String companyId);
   Future<void> markFaceRegistered(EmploymentRef ref);
+  Future<void> recordLivenessExploit(EmploymentRef ref, {required int nextCount, required bool flagged, required String reason});
   Future<FaceVault?> getFaceVault(String companyId, String employeeId);
   Future<void> saveFaceVault(String companyId, FaceVault vault, {String? emailLookupId, String? employeeNoLookupId});
   Future<void> updateVaultShiftHint(String companyId, String employeeId, VaultShiftHint? hint);

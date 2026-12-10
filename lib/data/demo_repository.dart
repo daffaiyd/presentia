@@ -187,6 +187,9 @@ class DemoRepository implements Repository {
 
   @override
   Future<void> markFaceRegistered(EmploymentRef ref) async {}
+
+  @override
+  Future<void> recordLivenessExploit(EmploymentRef ref, {required int nextCount, required bool flagged, required String reason}) async {}
   @override
   Future<FaceVault?> getFaceVault(String companyId, String employeeId) async => null;
   @override

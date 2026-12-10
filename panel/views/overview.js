@@ -22,6 +22,7 @@ const ICON = {
   link: svg('<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>'),
   pin: svg('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),
+  flag: svg('<path d="M12 3 4 7v6c0 5 3.5 7.5 8 9 4.5-1.5 8-4 8-9V7l-8-4Z"/><path d="M12 8v4M12 16h.01"/>'),
   clear: svg('<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'),
 };
 
@@ -142,8 +143,10 @@ const view = {
     const unlinked = active.filter((e) => !e.uid);
     const noSup = active.filter((e) => !e.supervisorId);
     const noProject = active.filter((e) => e.policy === 'onsite' && !(e.projectIds || []).length);
-    // Nada mengikuti dampak: brick = tidak bisa absen, ochre = belum bisa memakai aplikasi, netral = hanya informasi.
+    const flagged = active.filter((e) => e.livenessFlagged);
+    // Nada mengikuti dampak: brick = perlu ditinjau / tidak bisa absen, ochre = belum bisa memakai aplikasi, netral = hanya informasi.
     const gaps = [
+      [flagged, 'ditandai indikasi liveness', 'Terdeteksi percobaan gerakan tidak sesuai saat presensi.', '#/karyawan?tampil=flagged', 'flag', 'tone-bad'],
       [noProject, 'tanpa lokasi presensi', 'Belum bisa absen di lokasi mana pun.', '#/karyawan', 'pin', 'tone-bad'],
       [unlinked, 'belum menautkan aplikasi', 'Kirim kode undangan dari detail karyawan.', '#/karyawan?tampil=unlinked', 'link', 'tone-warn'],
       [noSup, 'tanpa atasan', 'Pengajuan mereka diputuskan admin.', '#/karyawan?tampil=nosup', 'user', 'tone-quiet'],

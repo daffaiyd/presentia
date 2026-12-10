@@ -1,8 +1,6 @@
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
-import '../core/theme.dart';
-
 /// Bingkai jendela bidik kamera depan: pratinjau kamera nyata, sudut bingkai, oval panduan,
 /// label kamera dan instruksi liveness.
 class Viewfinder extends StatelessWidget {
@@ -85,7 +83,7 @@ class Viewfinder extends StatelessWidget {
                 child: _Chip(
                   key: ValueKey(instruction),
                   icon: success ? Icons.check_circle_rounded : instructionIcon,
-                  iconColor: success ? AppColors.primary : AppColors.text,
+                  iconColor: const Color(0xFF0E6B63),
                   text: instruction,
                 ),
               ),
@@ -98,6 +96,12 @@ class Viewfinder extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
+  // Palet terang Presentia agar pil instruksi tetap terang & kontras di atas kamera
+  // baik pada mode terang maupun mode gelap.
+  static const _lightBg = Color(0xFFE2F0EE);
+  static const _lightBorder = Color(0xFFBFDCD8);
+  static const _lightText = Color(0xFF0A524C);
+
   final IconData icon;
   final Color iconColor;
   final String text;
@@ -108,13 +112,21 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: EdgeInsets.symmetric(horizontal: dark ? 8 : 12, vertical: dark ? 4 : 7),
         decoration: BoxDecoration(
-          color: dark ? const Color(0x66000000) : AppColors.surface,
+          color: dark ? const Color(0x66000000) : _lightBg,
+          border: dark ? null : Border.all(color: _lightBorder),
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: dark ? 9 : 15, color: iconColor),
           SizedBox(width: dark ? 5 : 7),
-          Text(text, style: TextStyle(fontSize: dark ? 10.5 : 12.5, fontWeight: FontWeight.w600, color: dark ? Colors.white : AppColors.text)),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: dark ? 10.5 : 12.5,
+              fontWeight: FontWeight.w600,
+              color: dark ? Colors.white : _lightText,
+            ),
+          ),
         ]),
       );
 }

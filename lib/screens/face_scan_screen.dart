@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -49,6 +47,7 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
   _Phase _phase = _Phase.detecting;
   int _attempts = 0;
   String? _hint;
+  String? _resetNotice;
   String? _cameraError;
   bool _faceSeen = false;
   bool _submitting = false;
@@ -64,11 +63,8 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
     _start();
   }
 
-  /// Kedip + satu gerakan acak agar rekaman video/foto tidak dapat dipakai.
-  List<FaceStep> _newChallenge() {
-    final extra = math.Random().nextBool() ? FaceStep.turn : FaceStep.smile;
-    return [FaceStep.blink, extra];
-  }
+  /// 4 langkah acak dari {kedip, toleh, senyum} tanpa langkah identik berurutan.
+  List<FaceStep> _newChallenge() => generateDailyLivenessChallenge();
 
   Future<void> _start() async {
     final s = context.read<Session>();
@@ -116,13 +112,19 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
     super.dispose();
   }
 
-  /// Menunggu langkah liveness satu per satu, lalu mencocokkan wajah.
+  /// Menunggu 4 langkah liveness acak satu per satu, lalu mencocokkan wajah.
+  /// Gerakan berlawanan (toleh saat senyum atau sebaliknya), pergantian wajah, atau timeout mengulang dari awal.
   Future<void> _liveness() async {
     final run = ++_run;
     bool live() => mounted && run == _run;
+    _face.resetFaceSession();
     while (true) {
+      final expected = _steps[_stepIndex];
       final result = await _face.waitForStep(
-        _steps[_stepIndex],
+        expected,
+        detectWrongAction: true,
+        trackFace: true,
+        timeout: kLivenessStepTimeout,
         onHint: (h) {
           if (live() && h != _hint) setState(() => _hint = h);
         },
@@ -131,10 +133,47 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
         },
       );
       if (result == StepResult.cancelled || !live()) return;
+      if (result == StepResult.wrongAction) {
+        final reason = expected == FaceStep.smile
+            ? 'Menoleh saat diminta senyum'
+            : 'Tersenyum saat diminta menoleh';
+        if (mounted) {
+          context.read<Session>().recordLivenessExploit(reason);
+        }
+        setState(() {
+          _resetNotice = 'Gerakan tidak sesuai instruksi. Tantangan diulang dari awal.';
+          _hint = null;
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+        if (!live()) return;
+        _restartChallenge(null, keepNotice: true);
+        return;
+      }
+      if (result == StepResult.faceChanged) {
+        setState(() {
+          _resetNotice = 'Wajah terputus atau berganti. Tantangan diulang dari awal.';
+          _hint = null;
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (!live()) return;
+        _restartChallenge(null, keepNotice: true);
+        return;
+      }
+      if (result == StepResult.timeout) {
+        setState(() {
+          _resetNotice = 'Waktu langkah habis. Tantangan diulang dari awal.';
+          _hint = null;
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (!live()) return;
+        _restartChallenge(null, keepNotice: true);
+        return;
+      }
       if (_stepIndex < _steps.length - 1) {
         setState(() {
           _stepIndex++;
           _hint = null;
+          _resetNotice = null;
         });
         continue;
       }
@@ -177,12 +216,14 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
     _restartChallenge(hint);
   }
 
-  void _restartChallenge(String? hint) {
+  void _restartChallenge(String? hint, {bool keepNotice = false}) {
     _steps = _newChallenge();
     _stepIndex = 0;
+    _face.resetFaceSession();
     setState(() {
       _phase = _Phase.detecting;
       _hint = hint;
+      if (!keepNotice) _resetNotice = null;
     });
     _liveness();
   }
@@ -320,6 +361,41 @@ class _FaceScanScreenState extends State<FaceScanScreen> with WidgetsBindingObse
                   busy: _faceSeen && _phase == _Phase.detecting,
                   errorText: _cameraError,
                 ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Text(
+                    _phase == _Phase.verified
+                        ? 'Verifikasi selesai'
+                        : (_phase == _Phase.matching ? 'Mencocokkan wajah…' : 'Langkah ${_stepIndex + 1} dari ${_steps.length}'),
+                    style: T.label,
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${_phase == _Phase.verified || _phase == _Phase.matching ? _steps.length : _stepIndex}/${_steps.length}',
+                    style: T.small,
+                  ),
+                ]),
+                const SizedBox(height: 6),
+                Row(children: [
+                  for (var i = 0; i < _steps.length; i++) ...[
+                    Expanded(
+                      child: Container(
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: (i < _stepIndex || _phase == _Phase.verified || _phase == _Phase.matching)
+                              ? AppColors.primary
+                              : (i == _stepIndex && _phase == _Phase.detecting ? AppColors.primaryLine : AppColors.divider),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    if (i < _steps.length - 1) const SizedBox(width: 6),
+                  ],
+                ]),
+                if (_resetNotice != null && _phase == _Phase.detecting) ...[
+                  const SizedBox(height: 10),
+                  InfoBanner(_resetNotice!, tone: Tone.warning, icon: Icons.replay_rounded),
+                ],
                 const SizedBox(height: 14),
                 Row(children: [
                   if (pos == null)

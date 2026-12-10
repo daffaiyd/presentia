@@ -586,3 +586,215 @@ test('config/app is publicly get-readable only; list, writes, and other config d
     await assertFails(setDoc(doc(f, 'config/other'), { x: 1 }));
   }
 });
+
+// ------------------------------------------------------------------ anti-spoofing liveness exploit & flagging
+
+test('liveness exploit: active linked employee increments 0 -> 1 -> 2 -> 3 and flags account with appVersion 2', async () => {
+  const empRef = doc(db('andi'), `companies/${CID}/employees/${ANDI}`);
+
+  // 0 -> 1
+  await assertSucceeds(updateDoc(empRef, {
+    livenessExploitCount: 1,
+    livenessLastExploitAt: serverTimestamp(),
+    livenessLastExploitReason: 'photo_attack_detected',
+    appVersion: 2,
+  }));
+
+  // 1 -> 2
+  await assertSucceeds(updateDoc(empRef, {
+    livenessExploitCount: 2,
+    livenessLastExploitAt: serverTimestamp(),
+    livenessLastExploitReason: 'screen_replay_detected',
+    appVersion: 2,
+  }));
+
+  // 2 -> 3 dan menandai livenessFlagged: true beserta timestamp
+  await assertSucceeds(updateDoc(empRef, {
+    livenessExploitCount: 3,
+    livenessLastExploitAt: serverTimestamp(),
+    livenessLastExploitReason: 'static_face_spoof',
+    livenessFlagged: true,
+    livenessFlaggedAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+
+  // 3 -> 4 tetap boleh selama livenessFlagged tetap true
+  await assertSucceeds(updateDoc(empRef, {
+    livenessExploitCount: 4,
+    livenessLastExploitAt: serverTimestamp(),
+    livenessLastExploitReason: 'repeat_spoof_attempt',
+    appVersion: 2,
+  }));
+});
+
+test('liveness exploit: employee denied decreasing, jumping >1, clearing flag, missing appVersion 2, or targeting others', async () => {
+  const andiRef = doc(db('andi'), `companies/${CID}/employees/${ANDI}`);
+
+  // Tanpa appVersion / versi lama / non-int -> ditolak
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    livenessLastExploitAt: serverTimestamp(),
+    livenessLastExploitReason: 'spoof',
+  }));
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    livenessLastExploitAt: serverTimestamp(),
+    appVersion: 1,
+  }));
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    livenessLastExploitAt: serverTimestamp(),
+    appVersion: '2',
+  }));
+
+  // Lompat > 1 (0 -> 5) atau non-int -> ditolak
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 5,
+    livenessLastExploitAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: '1',
+    livenessLastExploitAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+
+  // Menyetel livenessFlaggedAt tanpa livenessFlagged: true -> ditolak
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    livenessFlaggedAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+
+  // Timestamp tidak valid atau alasan melebihi 160 karakter -> ditolak
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    livenessLastExploitAt: '2026-11-05T08:00:00Z',
+    appVersion: 2,
+  }));
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    livenessLastExploitReason: 'x'.repeat(161),
+    appVersion: 2,
+  }));
+
+  // Menyelipkan field lain di luar allowlist -> ditolak
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    supervisorId: null,
+    appVersion: 2,
+  }));
+
+  // Naik sah 0 -> 1 -> 2 dengan flag aktif
+  await assertSucceeds(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    livenessLastExploitAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+  await assertSucceeds(updateDoc(andiRef, {
+    livenessExploitCount: 2,
+    livenessLastExploitAt: serverTimestamp(),
+    livenessFlagged: true,
+    livenessFlaggedAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+
+  // Menurunkan penghitung (2 -> 1 atau 2 -> 0) atau tetap (2 -> 2) -> ditolak
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    appVersion: 2,
+  }));
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 0,
+    appVersion: 2,
+  }));
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 2,
+    livenessLastExploitReason: 'rewrite',
+    appVersion: 2,
+  }));
+
+  // Menghapus/mengosongkan flag (true -> false) oleh karyawan -> ditolak
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 3,
+    livenessFlagged: false,
+    appVersion: 2,
+  }));
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 3,
+    livenessFlagged: null,
+    appVersion: 2,
+  }));
+  await assertFails(updateDoc(andiRef, {
+    livenessExploitCount: 3,
+    livenessFlaggedAt: null,
+    appVersion: 2,
+  }));
+
+  // Melaporkan eksploitasi pada dokumen karyawan lain -> ditolak
+  await assertFails(updateDoc(doc(db('andi'), `companies/${CID}/employees/${BUDI}`), {
+    livenessExploitCount: 1,
+    livenessLastExploitAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+  await assertFails(updateDoc(doc(db('budi'), `companies/${CID}/employees/${ANDI}`), {
+    livenessExploitCount: 3,
+    livenessLastExploitAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+  await assertFails(updateDoc(doc(db('eve'), `companies/${CID}/employees/${ANDI}`), {
+    livenessExploitCount: 3,
+    livenessLastExploitAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+
+  // Karyawan nonaktif tidak boleh melaporkan eksploitasi
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), `companies/${CID}/employees/${BUDI}`), { status: 'nonaktif' });
+  });
+  await assertFails(updateDoc(doc(db('budi'), `companies/${CID}/employees/${BUDI}`), {
+    livenessExploitCount: 1,
+    livenessLastExploitAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+});
+
+test('liveness exploit: admin can clear livenessFlagged and reset counter to 0; employee can increment again after reset', async () => {
+  const andiRef = doc(db('andi'), `companies/${CID}/employees/${ANDI}`);
+  const adminRef = doc(db('owner'), `companies/${CID}/employees/${ANDI}`);
+
+  // Karyawan ter-flag setelah 3 percobaan
+  await assertSucceeds(updateDoc(andiRef, { livenessExploitCount: 1, livenessLastExploitAt: serverTimestamp(), livenessLastExploitReason: 'spoof_1', appVersion: 2 }));
+  await assertSucceeds(updateDoc(andiRef, { livenessExploitCount: 2, livenessLastExploitAt: serverTimestamp(), livenessLastExploitReason: 'spoof_2', appVersion: 2 }));
+  await assertSucceeds(updateDoc(andiRef, {
+    livenessExploitCount: 3,
+    livenessLastExploitAt: serverTimestamp(),
+    livenessLastExploitReason: 'spoof_3',
+    livenessFlagged: true,
+    livenessFlaggedAt: serverTimestamp(),
+    appVersion: 2,
+  }));
+
+  // Admin dapat membersihkan flag & mereset penghitung tanpa appVersion
+  await assertSucceeds(updateDoc(adminRef, {
+    livenessFlagged: false,
+    livenessExploitCount: 0,
+    livenessFlaggedAt: null,
+    livenessLastExploitAt: null,
+    livenessLastExploitReason: null,
+    updatedAt: serverTimestamp(),
+  }));
+
+  // Admin tetap divalidasi tipenya oleh validEmployee
+  await assertFails(updateDoc(adminRef, { livenessExploitCount: -1 }));
+  await assertFails(updateDoc(adminRef, { livenessFlagged: 'false' }));
+  await assertFails(updateDoc(adminRef, { livenessLastExploitReason: 'x'.repeat(161) }));
+
+  // Setelah direset admin, karyawan bisa menaikkan lagi dari 0 -> 1
+  await assertSucceeds(updateDoc(andiRef, {
+    livenessExploitCount: 1,
+    livenessLastExploitAt: serverTimestamp(),
+    livenessLastExploitReason: 'post_reset_spoof',
+    appVersion: 2,
+  }));
+});

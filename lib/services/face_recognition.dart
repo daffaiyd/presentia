@@ -5,7 +5,17 @@ import 'package:flutter/material.dart';
 
 import 'face_liveness.dart';
 
-export 'face_liveness.dart' show LivenessFaceRecognition, LivenessTracker, framingHint, framingHintForBox;
+export 'face_liveness.dart'
+    show
+        LivenessFaceRecognition,
+        LivenessOutcome,
+        LivenessTracker,
+        framingHint,
+        framingHintForBox,
+        generateDailyLivenessChallenge,
+        kDailyLivenessSteps,
+        kLivenessFlagThreshold,
+        kLivenessStepTimeout;
 
 /// Kontrak pengenalan wajah Presentia.
 ///
@@ -53,7 +63,7 @@ class FaceSample {
 }
 
 /// Hasil menunggu satu langkah liveness.
-enum StepResult { done, cancelled }
+enum StepResult { done, wrongAction, faceChanged, timeout, cancelled }
 
 abstract class FaceRecognition {
   /// Implementasi yang dipakai aplikasi. Ganti dengan implementasi tim pengenalan wajah.
@@ -65,13 +75,25 @@ abstract class FaceRecognition {
   /// Membuka kamera depan dan menyiapkan model. Mengembalikan pesan galat untuk pengguna, atau null.
   Future<String?> open();
 
+  /// Mengatur ulang pelacakan wajah untuk rangkaian tantangan baru (dipanggil saat mulai/ulang).
+  void resetFaceSession() {}
+
   /// Menunggu pengguna menyelesaikan [step] di depan kamera.
   ///
   /// Selama menunggu, panggil [onHint] dengan petunjuk posisi ("Dekatkan wajah ke kamera",
   /// "Pastikan hanya satu wajah di bingkai") atau null bila posisi sudah baik, dan [onFace]
   /// saat wajah mulai terlihat atau hilang. Selesai dengan [StepResult.cancelled] bila [cancel]
-  /// dipanggil (mis. aplikasi ke latar belakang).
-  Future<StepResult> waitForStep(FaceStep step, {required void Function(String? hint) onHint, required void Function(bool seen) onFace});
+  /// dipanggil (mis. aplikasi ke latar belakang), [StepResult.wrongAction] bila gerakan berlawanan
+  /// terdeteksi saat [detectWrongAction] aktif, [StepResult.faceChanged] bila wajah terputus/berganti
+  /// saat [trackFace] aktif, atau [StepResult.timeout] bila melewati [timeout].
+  Future<StepResult> waitForStep(
+    FaceStep step, {
+    required void Function(String? hint) onHint,
+    required void Function(bool seen) onFace,
+    bool detectWrongAction = false,
+    bool trackFace = false,
+    Duration? timeout,
+  });
 
   /// Menghentikan [waitForStep] yang sedang berjalan.
   void cancel();

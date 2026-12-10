@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import '../core/formatters.dart';
 import '../models/attendance.dart';
 import '../models/models.dart';
+import '../services/face_recognition.dart' show kLivenessFlagThreshold;
 import '../services/face_store.dart';
 import '../services/face_vault.dart';
 import '../services/update_service.dart';
@@ -448,6 +449,24 @@ class Session extends ChangeNotifier {
     return true;
   }
 
+  int _localExploitCount = 0;
+
+  /// Mencatat percobaan gerakan tidak sesuai pada liveness; menandai akun setelah ambang tercapai.
+  Future<void> recordLivenessExploit(String reason) async {
+    final r = ref;
+    final e = employee;
+    if (isDemo || repo == null || r == null || e == null || !e.isActive) return;
+    final base = e.livenessExploitCount > _localExploitCount ? e.livenessExploitCount : _localExploitCount;
+    final next = base + 1;
+    _localExploitCount = next;
+    final flagged = e.livenessFlagged || next >= kLivenessFlagThreshold;
+    try {
+      await repo!.recordLivenessExploit(r, nextCount: next, flagged: flagged, reason: reason);
+    } catch (ex) {
+      debugPrint('recordLivenessExploit: $ex');
+    }
+  }
+
   /// Mengambil brankas wajah milik sendiri (untuk pembaruan wajah mandiri di Profil).
   Future<FaceVault?> loadMyVault() async {
     if (isDemo || employee == null || repo == null) return null;
@@ -695,6 +714,7 @@ class Session extends ChangeNotifier {
     company = null;
     faceVault = null;
     _pendingSecurityAnswers = null;
+    _localExploitCount = 0;
     _projects = [];
     _recent = [];
     myRequests = [];
@@ -726,6 +746,11 @@ class Session extends ChangeNotifier {
       }
       final old = employee;
       employee = e;
+      if (e.livenessExploitCount == 0 && !e.livenessFlagged && (old?.livenessExploitCount ?? 0) > 0) {
+        _localExploitCount = 0;
+      } else if (e.livenessExploitCount > _localExploitCount) {
+        _localExploitCount = e.livenessExploitCount;
+      }
       if (!r.isDemo) _cacheEmployee(e);
       // Admin menonaktifkan atau mereset wajah saat aplikasi terbuka.
       if (!e.isActive || (old?.faceRegistered == true && !e.faceRegistered)) {

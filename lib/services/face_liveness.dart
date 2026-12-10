@@ -9,15 +9,51 @@ import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
 import 'face_recognition.dart';
 
+/// Jumlah langkah acak pada tantangan liveness presensi harian.
+const int kDailyLivenessSteps = 4;
+
+/// Batas waktu tiap langkah liveness sebelum tantangan diulang dari awal.
+const Duration kLivenessStepTimeout = Duration(seconds: 10);
+
+/// Jumlah percobaan indikasi kecurangan liveness sebelum akun ditandai di panel admin.
+const int kLivenessFlagThreshold = 3;
+
+/// Membuat urutan acak [count] langkah dari {kedip, toleh, senyum} untuk presensi harian:
+/// tanpa langkah identik berurutan dan memuat seluruh 3 jenis gerakan minimal sekali.
+List<FaceStep> generateDailyLivenessChallenge([math.Random? rng, int count = kDailyLivenessSteps]) {
+  final r = rng ?? math.Random();
+  const pool = [FaceStep.blink, FaceStep.turn, FaceStep.smile];
+  if (count <= 0) return const [];
+  if (count < pool.length) {
+    final copy = [...pool]..shuffle(r);
+    return copy.take(count).toList();
+  }
+  while (true) {
+    final steps = <FaceStep>[];
+    for (var i = 0; i < count; i++) {
+      final choices = i == 0 ? pool : pool.where((s) => s != steps[i - 1]).toList();
+      steps.add(choices[r.nextInt(choices.length)]);
+    }
+    if (pool.every(steps.contains)) return steps;
+  }
+}
+
+/// Hasil evaluasi satu frame pada [LivenessTracker].
+enum LivenessOutcome { pending, done, wrongAction }
+
 /// Mendeteksi tantangan liveness dari urutan frame. Selesai bila gerakan alami terdeteksi.
 class LivenessTracker {
   FaceStep step;
+  final bool detectWrongAction;
   int _stable = 0;
   int _blinkPhase = 0; // 0: tunggu mata terbuka, 1: tunggu tertutup, 2: tunggu terbuka lagi
   bool _turned = false;
   bool _smiled = false;
+  bool _turnWrongArmed = false; // aktif setelah kepala sempat lurus (cegah salah deteksi saat transisi)
+  bool _smileWrongArmed = false; // aktif setelah ekspresi sempat netral (cegah sisa senyum dari langkah sebelumnya)
+  int _wrongStreak = 0;
 
-  LivenessTracker(this.step);
+  LivenessTracker(this.step, {this.detectWrongAction = false});
 
   void reset(FaceStep s) {
     step = s;
@@ -25,6 +61,9 @@ class LivenessTracker {
     _blinkPhase = 0;
     _turned = false;
     _smiled = false;
+    _turnWrongArmed = false;
+    _smileWrongArmed = false;
+    _wrongStreak = 0;
   }
 
   static bool isStraightAngles(double? headY, double? headZ) => (headY ?? 0).abs() < 12 && (headZ ?? 0).abs() < 12;
@@ -36,7 +75,10 @@ class LivenessTracker {
   static bool eyesOpen(Face f) => eyesOpenProb(f.leftEyeOpenProbability, f.rightEyeOpenProbability);
 
   /// Mengembalikan true ketika langkah saat ini selesai dan wajah siap direkam (posisi lurus, mata terbuka).
-  bool feed(Face f) => feedMetrics(
+  bool feed(Face f) => feedOutcome(f) == LivenessOutcome.done;
+
+  /// Mengevaluasi satu frame wajah: selesai, masih berjalan, atau gerakan salah (toleh ↔ senyum).
+  LivenessOutcome feedOutcome(Face f) => feedMetricsOutcome(
         headEulerAngleY: f.headEulerAngleY,
         headEulerAngleZ: f.headEulerAngleZ,
         leftEyeOpen: f.leftEyeOpenProbability,
@@ -50,9 +92,28 @@ class LivenessTracker {
     double? leftEyeOpen,
     double? rightEyeOpen,
     double? smiling,
+  }) =>
+      feedMetricsOutcome(
+        headEulerAngleY: headEulerAngleY,
+        headEulerAngleZ: headEulerAngleZ,
+        leftEyeOpen: leftEyeOpen,
+        rightEyeOpen: rightEyeOpen,
+        smiling: smiling,
+      ) ==
+      LivenessOutcome.done;
+
+  LivenessOutcome feedMetricsOutcome({
+    double? headEulerAngleY,
+    double? headEulerAngleZ,
+    double? leftEyeOpen,
+    double? rightEyeOpen,
+    double? smiling,
   }) {
     final straight = isStraightAngles(headEulerAngleY, headEulerAngleZ);
     final open = eyesOpenProb(leftEyeOpen, rightEyeOpen);
+    final absY = (headEulerAngleY ?? 0).abs();
+    final smileProb = smiling ?? 0;
+
     switch (step) {
       case FaceStep.straight:
         if (straight && open) {
@@ -60,21 +121,45 @@ class LivenessTracker {
         } else {
           _stable = 0;
         }
-        return _stable >= 6;
+        return _stable >= 6 ? LivenessOutcome.done : LivenessOutcome.pending;
       case FaceStep.blink:
-        if (leftEyeOpen == null || rightEyeOpen == null) return false;
+        if (leftEyeOpen == null || rightEyeOpen == null) return LivenessOutcome.pending;
         if (_blinkPhase == 0 && leftEyeOpen > 0.6 && rightEyeOpen > 0.6) _blinkPhase = 1;
         if (_blinkPhase == 1 && leftEyeOpen < 0.25 && rightEyeOpen < 0.25) _blinkPhase = 2;
-        if (_blinkPhase == 2 && leftEyeOpen > 0.6 && rightEyeOpen > 0.6 && straight) return true;
-        return false;
+        if (_blinkPhase == 2 && leftEyeOpen > 0.6 && rightEyeOpen > 6 / 10 && straight) return LivenessOutcome.done;
+        return LivenessOutcome.pending;
       case FaceStep.turn:
-        final y = (headEulerAngleY ?? 0).abs();
-        if (y > 20) _turned = true;
-        return _turned && straight && open;
+        // Kedip saat diminta menoleh TIDAK dianggap pelanggaran.
+        // Senyum jelas saat diminta menoleh dihitung sebagai pelanggaran setelah mulut sempat netral.
+        if (detectWrongAction && !_turned) {
+          if (smileProb < 0.45) {
+            _smileWrongArmed = true;
+            _wrongStreak = 0;
+          } else if (_smileWrongArmed && smileProb > 0.80 && absY <= 16) {
+            _wrongStreak++;
+            if (_wrongStreak >= 2) return LivenessOutcome.wrongAction;
+          } else {
+            _wrongStreak = 0;
+          }
+        }
+        if (absY > 20) _turned = true;
+        return (_turned && straight && open) ? LivenessOutcome.done : LivenessOutcome.pending;
       case FaceStep.smile:
-        final s = smiling ?? 0;
-        if (s > 0.75) _smiled = true;
-        return _smiled && straight && open;
+        // Kedip saat diminta senyum TIDAK dianggap pelanggaran.
+        // Menoleh jelas saat diminta senyum dihitung sebagai pelanggaran setelah kepala sempat lurus.
+        if (detectWrongAction && !_smiled) {
+          if (absY < 12) {
+            _turnWrongArmed = true;
+            _wrongStreak = 0;
+          } else if (_turnWrongArmed && absY > 22 && smileProb < 0.65) {
+            _wrongStreak++;
+            if (_wrongStreak >= 2) return LivenessOutcome.wrongAction;
+          } else {
+            _wrongStreak = 0;
+          }
+        }
+        if (smileProb > 0.75) _smiled = true;
+        return (_smiled && straight && open) ? LivenessOutcome.done : LivenessOutcome.pending;
     }
   }
 }
@@ -112,9 +197,21 @@ abstract class LivenessFaceRecognition implements FaceRecognition {
   LivenessTracker? _tracker;
   void Function(String? hint)? _onHint;
   void Function(bool seen)? _onFace;
+  bool _trackFace = false;
+  int? _sessionTrackingId;
+  DateTime? _missingFaceSince;
+  Timer? _stepTimer;
+
+  static const _faceMissingLimit = Duration(milliseconds: 1200);
 
   @override
   CameraController? get controller => _controller;
+
+  @override
+  void resetFaceSession() {
+    _sessionTrackingId = null;
+    _missingFaceSince = null;
+  }
 
   /// Mengantrekan operasi aliran kamera agar start/stop/dispose tidak saling bertabrakan.
   Future<void> _enqueue(Future<void> Function() action) {
@@ -124,11 +221,14 @@ abstract class LivenessFaceRecognition implements FaceRecognition {
   }
 
   void _completePending(StepResult result) {
+    _stepTimer?.cancel();
+    _stepTimer = null;
     final c = _completer;
     _completer = null;
     _tracker = null;
     _onHint = null;
     _onFace = null;
+    _trackFace = false;
     if (c != null && !c.isCompleted) c.complete(result);
   }
 
@@ -162,7 +262,7 @@ abstract class LivenessFaceRecognition implements FaceRecognition {
           enableClassification: true,
           enableLandmarks: false,
           enableContours: false,
-          enableTracking: false,
+          enableTracking: true,
           minFaceSize: 0.2,
           performanceMode: FaceDetectorMode.fast,
         ),
@@ -184,15 +284,27 @@ abstract class LivenessFaceRecognition implements FaceRecognition {
     FaceStep step, {
     required void Function(String? hint) onHint,
     required void Function(bool seen) onFace,
+    bool detectWrongAction = false,
+    bool trackFace = false,
+    Duration? timeout,
   }) async {
     final gen = ++_stepGen;
     _completePending(StepResult.cancelled);
 
     final completer = Completer<StepResult>();
     _completer = completer;
-    _tracker = LivenessTracker(step);
+    _tracker = LivenessTracker(step, detectWrongAction: detectWrongAction);
     _onHint = onHint;
     _onFace = onFace;
+    _trackFace = trackFace;
+    _missingFaceSince = null;
+    if (timeout != null) {
+      _stepTimer = Timer(timeout, () {
+        if (gen == _stepGen && !completer.isCompleted) {
+          _completePending(StepResult.timeout);
+        }
+      });
+    }
 
     await _ensureStreaming();
     if (gen != _stepGen || completer.isCompleted) {
@@ -258,14 +370,39 @@ abstract class LivenessFaceRecognition implements FaceRecognition {
       if (faces.isEmpty) {
         _onFace?.call(false);
         _onHint?.call('Wajah belum terdeteksi');
+        if (_trackFace && _sessionTrackingId != null) {
+          final now = DateTime.now();
+          _missingFaceSince ??= now;
+          if (now.difference(_missingFaceSince!) >= _faceMissingLimit) {
+            resetFaceSession();
+            _completePending(StepResult.faceChanged);
+          }
+        }
       } else if (faces.length > 1) {
         _onHint?.call('Pastikan hanya satu wajah di bingkai');
       } else {
+        final face = faces.first;
+        _missingFaceSince = null;
+        if (_trackFace && face.trackingId != null) {
+          if (_sessionTrackingId == null) {
+            _sessionTrackingId = face.trackingId;
+          } else if (_sessionTrackingId != face.trackingId) {
+            resetFaceSession();
+            _completePending(StepResult.faceChanged);
+            return;
+          }
+        }
         _onFace?.call(true);
-        final hint = framingHint(faces.first, upright);
+        final hint = framingHint(face, upright);
         _onHint?.call(hint);
-        if (hint == null && tracker.feed(faces.first)) {
-          _completePending(StepResult.done);
+        if (hint == null) {
+          final outcome = tracker.feedOutcome(face);
+          if (outcome == LivenessOutcome.done) {
+            _completePending(StepResult.done);
+          } else if (outcome == LivenessOutcome.wrongAction) {
+            resetFaceSession();
+            _completePending(StepResult.wrongAction);
+          }
         }
       }
     } catch (e) {

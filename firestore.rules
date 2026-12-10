@@ -197,6 +197,9 @@ service cloud.firestore {
 
       match /employees/{eid} {
         function validEmployee(d) {
+          let exploitCount = d.get('livenessExploitCount', 0);
+          let flaggedAt = d.get('livenessFlaggedAt', null);
+          let lastExploitAt = d.get('livenessLastExploitAt', null);
           return isText(d.name, 100) && d.name.size() > 0
             && d.policy in ['onsite', 'flexible', 'none']
             && d.status in ['aktif', 'nonaktif']
@@ -204,7 +207,37 @@ service cloud.firestore {
             && d.projectIds is list && d.projectIds.size() <= 50
             && d.workDays is list
             && d.get('isMandor', false) is bool
-            && (d.get('supervisorId', null) == null || (d.supervisorId is string && d.supervisorId != eid));
+            && (d.get('supervisorId', null) == null || (d.supervisorId is string && d.supervisorId != eid))
+            && (exploitCount == null || (exploitCount is int && exploitCount >= 0))
+            && d.get('livenessFlagged', false) is bool
+            && (flaggedAt == null || flaggedAt is timestamp)
+            && (lastExploitAt == null || lastExploitAt is timestamp)
+            && isOptText(d, 'livenessLastExploitReason', 160);
+        }
+
+        // Karyawan aktif melaporkan percobaan eksploitasi liveness pada dokumennya sendiri.
+        // Penghitung hanya boleh naik tepat +1, dan flag hanya boleh dinaikkan ke true (tidak bisa dihapus karyawan).
+        function validLivenessExploitReport() {
+          let prevCount = resource.data.get('livenessExploitCount', 0);
+          let baseCount = prevCount == null ? 0 : prevCount;
+          let wasFlagged = resource.data.get('livenessFlagged', false) == true;
+          return signedIn()
+            && resource.data.get('uid', null) == request.auth.uid
+            && resource.data.status == 'aktif'
+            && isCurrentMobileApp(request.resource.data)
+            && changed().hasOnly(['livenessExploitCount', 'livenessLastExploitAt', 'livenessLastExploitReason',
+                                   'livenessFlagged', 'livenessFlaggedAt', 'appVersion'])
+            && baseCount is int && baseCount >= 0
+            && request.resource.data.get('livenessExploitCount', null) is int
+            && request.resource.data.livenessExploitCount == baseCount + 1
+            && isOptText(request.resource.data, 'livenessLastExploitReason', 160)
+            && (!('livenessFlagged' in changed()) || request.resource.data.get('livenessFlagged', null) == true)
+            && (!wasFlagged || request.resource.data.get('livenessFlagged', false) == true)
+            && (!('livenessFlaggedAt' in changed())
+                || (request.resource.data.get('livenessFlagged', false) == true
+                    && request.resource.data.get('livenessFlaggedAt', null) is timestamp))
+            && (!('livenessLastExploitAt' in changed())
+                || request.resource.data.get('livenessLastExploitAt', null) is timestamp);
         }
 
         allow get, list: if isAdmin(cid)
@@ -247,7 +280,10 @@ service cloud.firestore {
             && isCurrentMobileApp(request.resource.data)
             && resource.data.get('uid', null) == request.auth.uid
             && changed().hasOnly(['faceRegistered', 'faceRegisteredAt', 'appVersion'])
-            && (!('faceRegistered' in changed()) || request.resource.data.faceRegistered == true));
+            && (!('faceRegistered' in changed()) || request.resource.data.faceRegistered == true))
+
+          // Karyawan tertaut aktif: melaporkan percobaan eksploitasi anti-spoofing liveness.
+          || validLivenessExploitReport();
       }
 
       // Brankas wajah terenkripsi (AES-256-GCM + 3 slot PBKDF2) untuk presensi lewat HP rekan.
